@@ -1,11 +1,11 @@
-// Service Worker for RunFit PWA
-// Provides offline support and caching for better performance
+// Service Worker for RunFit 2.0 PWA
+// Handles app shell offline caching + Open-Meteo / NWS API offline resilience
 
-const CACHE_VERSION = '1.2.1';
-const CACHE_NAME = `runfit-v${CACHE_VERSION}`;
-const RUNTIME_CACHE = `runfit-runtime-v${CACHE_VERSION}`;
+const CACHE_VERSION = '2.0.0';
+const SHELL_CACHE = `runfit-shell-v${CACHE_VERSION}`;
+const ASSET_CACHE = `runfit-assets-v${CACHE_VERSION}`;
+const API_CACHE = `runfit-api-v${CACHE_VERSION}`;
 
-// Assets to cache on install
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -15,82 +15,110 @@ const PRECACHE_URLS = [
   '/logo512.png',
 ];
 
-// Install event - precache essential assets and skip waiting
+const WEATHER_API_HOSTS = [
+  'api.open-meteo.com',
+  'air-quality-api.open-meteo.com',
+  'geocoding-api.open-meteo.com',
+  'api.weather.gov',
+];
+
 self.addEventListener('install', (event) => {
-  console.log(`[SW] Installing v${CACHE_VERSION}`);
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(PRECACHE_URLS))
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
       .then(() => self.skipWaiting())
   );
 });
 
-// Activate event - clean up old caches and take control immediately
 self.addEventListener('activate', (event) => {
-  console.log(`[SW] Activating v${CACHE_VERSION}`);
-  const currentCaches = [CACHE_NAME, RUNTIME_CACHE];
+  const validCaches = [SHELL_CACHE, ASSET_CACHE, API_CACHE];
   event.waitUntil(
-    caches.keys().then(cacheNames => {
-      return cacheNames.filter(cacheName => !currentCaches.includes(cacheName));
-    }).then(cachesToDelete => {
-      console.log(`[SW] Deleting ${cachesToDelete.length} old caches`);
-      return Promise.all(cachesToDelete.map(cacheToDelete => {
-        return caches.delete(cacheToDelete);
-      }));
-    }).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((names) =>
+        Promise.all(
+          names
+            .filter((name) => !validCaches.includes(name))
+            .map((name) => caches.delete(name))
+        )
+      )
+      .then(() => self.clients.claim())
   );
 });
 
-// Fetch event - serve from cache, fallback to network
 self.addEventListener('fetch', (event) => {
-  // Skip cross-origin requests
-  if (!event.request.url.startsWith(self.location.origin)) {
-    return;
-  }
+  const { request } = event;
+  if (request.method !== 'GET') return;
 
-  // Network-first strategy for API calls
-  if (event.request.url.includes('/api/') || event.request.url.includes('weather')) {
+  const url = new URL(request.url);
+
+  // 1. Cross-origin weather/air-quality/NWS APIs: Network-first with offline cache fallback
+  if (WEATHER_API_HOSTS.includes(url.hostname)) {
     event.respondWith(
-      fetch(event.request)
-        .then(response => {
-          // Cache successful responses
-          if (response.status === 200) {
-            const responseClone = response.clone();
-            caches.open(RUNTIME_CACHE).then(cache => {
-              cache.put(event.request, responseClone);
-            });
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(API_CACHE).then((cache) => cache.put(request, copy));
           }
           return response;
         })
-        .catch(() => {
-          // Fallback to cache if network fails
-          return caches.match(event.request);
-        })
+        .catch(() => caches.match(request))
     );
     return;
   }
 
-  // Cache-first strategy for static assets
-  event.respondWith(
-    caches.match(event.request).then(cachedResponse => {
-      if (cachedResponse) {
-        return cachedResponse;
-      }
+  // Skip any other cross-origin requests
+  if (url.origin !== self.location.origin) return;
 
-      return fetch(event.request).then(response => {
-        // Don't cache non-successful responses
-        if (!response || response.status !== 200 || response.type === 'error') {
+  // 2. HTML Navigation: Network-first so deployments update immediately, fallback to cached shell
+  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+          }
           return response;
-        }
+        })
+        .catch(() => caches.match('/index.html'))
+    );
+    return;
+  }
 
-        // Cache the new response
-        const responseToCache = response.clone();
-        caches.open(RUNTIME_CACHE).then(cache => {
-          cache.put(event.request, responseToCache);
+  // 3. Hashed Vite static assets (/assets/*): Cache-first
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(ASSET_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
         });
+      })
+    );
+    return;
+  }
 
-        return response;
-      });
+  // 4. Other static files: Stale-while-revalidate
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const networkFetch = fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(ASSET_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached);
+
+      return cached || networkFetch;
     })
   );
 });
