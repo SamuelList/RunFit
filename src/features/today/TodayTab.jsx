@@ -899,6 +899,22 @@ export function TodayTab() {
             </section>
           ) : null}
         </div>
+      ) : !showSkeleton ? (
+        <div className="glass-card p-6 text-center">
+          <p className="text-[15px] font-semibold text-[var(--rf-text-primary)]">
+            Weather data unavailable
+          </p>
+          <p className="mt-1 text-[13px] text-[var(--rf-text-secondary)]">
+            {error || 'Check your connection and try refreshing.'}
+          </p>
+          <button
+            type="button"
+            onClick={refreshWithGPS}
+            className="mt-4 rounded-full bg-[var(--rf-accent-blue)] px-4 py-2 text-[13px] font-semibold text-white active:scale-95"
+          >
+            Retry
+          </button>
+        </div>
       ) : null}
     </div>
   );

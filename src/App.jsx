@@ -1,5 +1,5 @@
-import React, { lazy, Suspense, useEffect } from 'react';
-import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import React, { Component, lazy, Suspense, useEffect } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { AppProvider, useApp } from './state/AppContext';
 import {
   AtmosphericBackdrop,
@@ -29,7 +29,40 @@ const DebugSimulatorSheet = lazy(() =>
   import('./features/sheets/DebugSimulatorSheet')
 );
 
-const TAB_TRANSITION = { duration: 0.16, ease: [0.22, 1, 0.36, 1] };
+class TabErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(err) {
+    console.error('Tab render error:', err);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="glass-card my-6 p-6 text-center">
+          <p className="text-[15px] font-semibold text-[var(--rf-text-primary)]">
+            Something went wrong loading this view.
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="mt-3 rounded-full bg-[var(--rf-accent-blue)] px-4 py-2 text-[13px] font-semibold text-white active:scale-95"
+          >
+            Reload view
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function ActiveSheetHost() {
   const { activeSheet, closeSheet } = useApp();
@@ -73,6 +106,20 @@ function ActiveSheetHost() {
   );
 }
 
+function renderActiveTab(activeTab) {
+  switch (activeTab) {
+    case 'forecast':
+      return <ForecastTab />;
+    case 'kit':
+      return <KitTab />;
+    case 'settings':
+      return <SettingsTab />;
+    case 'today':
+    default:
+      return <TodayTab />;
+  }
+}
+
 function RunFitShell() {
   const {
     weather,
@@ -85,7 +132,7 @@ function RunFitShell() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'instant' });
+      window.scrollTo(0, 0);
     }
   }, [activeTab]);
 
@@ -106,21 +153,12 @@ function RunFitShell() {
 
       <ToastBanner message={toast} visible={Boolean(toast)} />
 
+      {/* Native iOS-style instant tab swap (avoids AnimatePresence mode="wait" blank-screen races
+          and prevents iOS WebKit GPU layer eviction on tall backdrop-filter glass views) */}
       <main className="mx-auto max-w-3xl px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 lg:max-w-5xl">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={TAB_TRANSITION}
-          >
-            {activeTab === 'today' ? <TodayTab /> : null}
-            {activeTab === 'forecast' ? <ForecastTab /> : null}
-            {activeTab === 'kit' ? <KitTab /> : null}
-            {activeTab === 'settings' ? <SettingsTab /> : null}
-          </motion.div>
-        </AnimatePresence>
+        <TabErrorBoundary key={activeTab}>
+          {renderActiveTab(activeTab)}
+        </TabErrorBoundary>
       </main>
 
       <FloatingTabBar

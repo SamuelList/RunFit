@@ -499,6 +499,15 @@ export function ForecastTab() {
             </div>
           </section>
         </div>
+      ) : !loading ? (
+        <div className="glass-card p-6 text-center">
+          <p className="text-[15px] font-semibold text-[var(--rf-text-primary)]">
+            Forecast unavailable
+          </p>
+          <p className="mt-1 text-[13px] text-[var(--rf-text-secondary)]">
+            Hourly conditions will appear here once weather data loads.
+          </p>
+        </div>
       ) : null}
     </div>
   );

@@ -213,4 +213,31 @@ describe('RunFit 2.0 App Integration', () => {
     fireEvent.click(nightSwitch);
     expect(JSON.parse(localStorage.getItem('runfit_settings_v2')).showNightVisibilityCard).toBe(true);
   });
+
+  it('never renders a blank screen during rapid back-and-forth bottom tab switches', async () => {
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText(/Kansas City/i)).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole('navigation', { name: /Primary navigation/i });
+    const sequence = [
+      { label: /Forecast/i, check: () => screen.getByRole('heading', { name: /^Forecast$/i }) },
+      { label: /Kit/i, check: () => screen.getByRole('heading', { name: /^Kit$/i }) },
+      { label: /Today/i, check: () => screen.getByText(/Pace & Wind/i) },
+      { label: /Settings/i, check: () => screen.getByRole('heading', { name: /^Settings$/i }) },
+      { label: /Kit/i, check: () => screen.getByRole('heading', { name: /^Kit$/i }) },
+      { label: /Forecast/i, check: () => screen.getByRole('heading', { name: /^Forecast$/i }) },
+      { label: /Settings/i, check: () => screen.getByRole('heading', { name: /^Settings$/i }) },
+      { label: /Today/i, check: () => screen.getByText(/Hydration & Fuel/i) },
+    ];
+
+    // Rapid synchronous cycles simulating fast iPhone bottom tab tapping
+    for (let round = 0; round < 3; round += 1) {
+      for (const step of sequence) {
+        fireEvent.click(within(nav).getByRole('button', { name: step.label }));
+        expect(step.check()).toBeInTheDocument();
+      }
+    }
+  });
 });

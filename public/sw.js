@@ -1,7 +1,7 @@
 // Service Worker for RunFit 2.0 PWA
 // Handles app shell offline caching + Open-Meteo / NWS API offline resilience
 
-const CACHE_VERSION = '2.0.0';
+const CACHE_VERSION = '2.0.1';
 const SHELL_CACHE = `runfit-shell-v${CACHE_VERSION}`;
 const ASSET_CACHE = `runfit-assets-v${CACHE_VERSION}`;
 const API_CACHE = `runfit-api-v${CACHE_VERSION}`;
