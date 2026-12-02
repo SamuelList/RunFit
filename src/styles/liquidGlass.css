@@ -1,0 +1,287 @@
+/* ============================================================================
+   RunFit 2.0 — iOS 26/27 "Liquid Glass" Design System
+   Authentic Apple Weather + Fitness translucent material language
+   ============================================================================ */
+
+:root {
+  /* Safe area insets */
+  --sat: env(safe-area-inset-top, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+
+  /* Typography */
+  --font-sf: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+
+  /* Light Mode Semantic Surfaces */
+  --rf-bg-canvas: #e8f1fb;
+  --rf-text-primary: #0b1426;
+  --rf-text-secondary: rgba(11, 20, 38, 0.64);
+  --rf-text-tertiary: rgba(11, 20, 38, 0.44);
+
+  /* Liquid Glass Materials (Light) */
+  --rf-glass-bg: rgba(255, 255, 255, 0.64);
+  --rf-glass-bg-elevated: rgba(255, 255, 255, 0.78);
+  --rf-glass-bg-subtle: rgba(255, 255, 255, 0.46);
+  --rf-glass-border: rgba(255, 255, 255, 0.72);
+  --rf-glass-border-subtle: rgba(15, 23, 42, 0.07);
+  --rf-glass-highlight: rgba(255, 255, 255, 0.92);
+  --rf-glass-shadow: 0 10px 30px -12px rgba(15, 34, 66, 0.12),
+    0 2px 6px -1px rgba(15, 34, 66, 0.06);
+  --rf-glass-tabbar-bg: rgba(255, 255, 255, 0.76);
+  --rf-glass-tabbar-shadow: 0 14px 38px -10px rgba(15, 34, 66, 0.22),
+    0 2px 10px rgba(15, 34, 66, 0.08);
+  --rf-sheet-bg: rgba(246, 249, 253, 0.92);
+  --rf-separator: rgba(15, 23, 42, 0.09);
+  --rf-control-bg: rgba(15, 23, 42, 0.06);
+  --rf-control-active-bg: rgba(255, 255, 255, 0.96);
+
+  /* Condition Accent Tokens */
+  --rf-accent-blue: #007aff;
+  --rf-accent-cyan: #0ea5e9;
+  --rf-accent-green: #22c55e;
+  --rf-accent-amber: #f59e0b;
+  --rf-accent-orange: #f97316;
+  --rf-accent-red: #ef4444;
+}
+
+.dark {
+  /* Dark Mode Semantic Surfaces (Crisp Obsidian / Deep Slate — zero purple cast) */
+  --rf-bg-canvas: #07111e;
+  --rf-text-primary: #f4f7fb;
+  --rf-text-secondary: rgba(235, 243, 255, 0.68);
+  --rf-text-tertiary: rgba(235, 243, 255, 0.44);
+
+  /* Liquid Glass Materials (Dark) */
+  --rf-glass-bg: rgba(18, 29, 44, 0.56);
+  --rf-glass-bg-elevated: rgba(24, 38, 56, 0.72);
+  --rf-glass-bg-subtle: rgba(15, 25, 38, 0.42);
+  --rf-glass-border: rgba(255, 255, 255, 0.13);
+  --rf-glass-border-subtle: rgba(255, 255, 255, 0.08);
+  --rf-glass-highlight: rgba(255, 255, 255, 0.22);
+  --rf-glass-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+  --rf-glass-tabbar-bg: rgba(18, 29, 44, 0.78);
+  --rf-glass-tabbar-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.68),
+    0 2px 12px rgba(0, 0, 0, 0.35);
+  --rf-sheet-bg: rgba(15, 24, 36, 0.94);
+  --rf-separator: rgba(255, 255, 255, 0.1);
+  --rf-control-bg: rgba(255, 255, 255, 0.08);
+  --rf-control-active-bg: rgba(255, 255, 255, 0.16);
+
+  --rf-accent-blue: #0a84ff;
+  --rf-accent-cyan: #38bdf8;
+  --rf-accent-green: #30d158;
+  --rf-accent-amber: #ffd60a;
+  --rf-accent-orange: #ff9f0a;
+  --rf-accent-red: #ff453a;
+}
+
+/* Primary Liquid Glass Surface */
+.glass-card {
+  position: relative;
+  background: var(--rf-glass-bg);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  border: 1px solid var(--rf-glass-border);
+  box-shadow: var(--rf-glass-shadow),
+    inset 0 1px 0 0 var(--rf-glass-highlight);
+  border-radius: 26px;
+}
+
+.glass-card-elevated {
+  position: relative;
+  background: var(--rf-glass-bg-elevated);
+  backdrop-filter: blur(32px) saturate(185%);
+  -webkit-backdrop-filter: blur(32px) saturate(185%);
+  border: 1px solid var(--rf-glass-border);
+  box-shadow: var(--rf-glass-shadow),
+    inset 0 1px 0 0 var(--rf-glass-highlight);
+  border-radius: 28px;
+}
+
+.glass-pill {
+  background: var(--rf-glass-bg-elevated);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--rf-glass-border);
+  box-shadow: 0 4px 16px -6px rgba(10, 22, 44, 0.18),
+    inset 0 1px 0 0 var(--rf-glass-highlight);
+}
+
+.glass-tabbar {
+  background: var(--rf-glass-tabbar-bg);
+  backdrop-filter: blur(34px) saturate(195%);
+  -webkit-backdrop-filter: blur(34px) saturate(195%);
+  border: 1px solid var(--rf-glass-border);
+  box-shadow: var(--rf-glass-tabbar-shadow),
+    inset 0 1px 0 0 var(--rf-glass-highlight);
+}
+
+.glass-sheet {
+  background: var(--rf-sheet-bg);
+  backdrop-filter: blur(38px) saturate(190%);
+  -webkit-backdrop-filter: blur(38px) saturate(190%);
+  border-top: 1px solid var(--rf-glass-border);
+  box-shadow: 0 -16px 48px -12px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 0 var(--rf-glass-highlight);
+}
+
+/* iOS Inset Grouped List Surface */
+.ios-inset-group {
+  background: var(--rf-glass-bg);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border: 1px solid var(--rf-glass-border);
+  box-shadow: var(--rf-glass-shadow),
+    inset 0 1px 0 0 var(--rf-glass-highlight);
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+.ios-row-divider {
+  border-bottom: 1px solid var(--rf-separator);
+}
+
+.ios-row-divider:last-child {
+  border-bottom: none;
+}
+
+/* Tabular Numbers & Optical Display Tracking */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.display-hero {
+  letter-spacing: -0.04em;
+  line-height: 0.96;
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-label-caps {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--rf-text-tertiary);
+}
+
+/* Hide scrollbars cleanly for horizontal pill bars */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Dynamic Atmospheric Backdrops (Calm, Apple Weather-inspired — Light & Dark) */
+.atmo-clear-day {
+  background: radial-gradient(120% 80% at 85% 0%, rgba(125, 211, 252, 0.55) 0%, transparent 55%),
+    radial-gradient(100% 70% at 10% 18%, rgba(56, 189, 248, 0.25) 0%, transparent 55%),
+    linear-gradient(180deg, #d7ecff 0%, #eaf3fc 48%, #f3f7fc 100%);
+}
+.dark .atmo-clear-day {
+  background: radial-gradient(120% 80% at 85% 0%, rgba(14, 116, 194, 0.38) 0%, transparent 58%),
+    radial-gradient(90% 60% at 15% 22%, rgba(2, 132, 199, 0.18) 0%, transparent 55%),
+    linear-gradient(180deg, #07192d 0%, #091524 52%, #070f1a 100%);
+}
+
+.atmo-warm-sun {
+  background: radial-gradient(110% 75% at 80% 0%, rgba(251, 191, 36, 0.34) 0%, transparent 55%),
+    radial-gradient(100% 70% at 12% 14%, rgba(251, 146, 60, 0.2) 0%, transparent 55%),
+    linear-gradient(180deg, #f8ead6 0%, #f5efe7 48%, #f4f5f7 100%);
+}
+.dark .atmo-warm-sun {
+  background: radial-gradient(110% 75% at 80% 0%, rgba(217, 119, 6, 0.28) 0%, transparent 58%),
+    radial-gradient(90% 60% at 15% 20%, rgba(180, 83, 9, 0.16) 0%, transparent 55%),
+    linear-gradient(180deg, #1b1610 0%, #11141c 52%, #090d14 100%);
+}
+
+.atmo-overcast {
+  background: radial-gradient(110% 70% at 75% 0%, rgba(148, 163, 184, 0.34) 0%, transparent 55%),
+    linear-gradient(180deg, #dde5ef 0%, #eaeff5 50%, #f2f5f9 100%);
+}
+.dark .atmo-overcast {
+  background: radial-gradient(110% 70% at 75% 0%, rgba(71, 85, 105, 0.34) 0%, transparent 58%),
+    linear-gradient(180deg, #111b27 0%, #0c141f 52%, #080e16 100%);
+}
+
+.atmo-rain {
+  background: radial-gradient(110% 75% at 80% 0%, rgba(56, 146, 196, 0.32) 0%, transparent 55%),
+    radial-gradient(90% 65% at 15% 15%, rgba(100, 116, 139, 0.26) 0%, transparent 55%),
+    linear-gradient(180deg, #cfdce9 0%, #e1eaf3 50%, #eef2f7 100%);
+}
+.dark .atmo-rain {
+  background: radial-gradient(110% 75% at 80% 0%, rgba(14, 116, 144, 0.32) 0%, transparent 58%),
+    radial-gradient(90% 65% at 15% 18%, rgba(51, 65, 85, 0.28) 0%, transparent 55%),
+    linear-gradient(180deg, #0a1926 0%, #0a131f 52%, #070d16 100%);
+}
+
+.atmo-cold-frost {
+  background: radial-gradient(115% 80% at 80% 0%, rgba(125, 211, 252, 0.42) 0%, transparent 55%),
+    radial-gradient(90% 65% at 10% 20%, rgba(186, 230, 253, 0.4) 0%, transparent 55%),
+    linear-gradient(180deg, #d8ecfa 0%, #eaf3fb 50%, #f3f8fc 100%);
+}
+.dark .atmo-cold-frost {
+  background: radial-gradient(115% 80% at 80% 0%, rgba(56, 189, 248, 0.24) 0%, transparent 58%),
+    radial-gradient(90% 65% at 15% 20%, rgba(14, 165, 233, 0.14) 0%, transparent 55%),
+    linear-gradient(180deg, #071929 0%, #081321 52%, #060d18 100%);
+}
+
+.atmo-night {
+  background: radial-gradient(110% 75% at 80% 0%, rgba(30, 64, 120, 0.26) 0%, transparent 58%),
+    linear-gradient(180deg, #d7e2f1 0%, #e5ecf6 52%, #eff3f9 100%);
+}
+.dark .atmo-night {
+  background: radial-gradient(110% 75% at 82% 0%, rgba(29, 78, 137, 0.34) 0%, transparent 58%),
+    radial-gradient(80% 55% at 12% 24%, rgba(15, 42, 74, 0.32) 0%, transparent 55%),
+    linear-gradient(180deg, #061224 0%, #070e1b 52%, #050a13 100%);
+}
+
+/* Native iOS range slider styling */
+input[type="range"].ios-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--rf-control-bg);
+  outline: none;
+}
+
+input[type="range"].ios-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 0.5px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22), 0 1px 2px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].ios-slider::-webkit-slider-thumb:active {
+  transform: scale(1.12);
+}
+
+input[type="range"].ios-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 0.5px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

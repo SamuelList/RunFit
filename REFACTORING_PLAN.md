@@ -103,18 +103,18 @@ src/
       BestRunTimes.jsx          // Best times card
       RunTypeSelector.jsx       // Easy/Workout/Long
       
-    insights/ DONE!
+    insights/
       InsightsModal.jsx         // Score breakdown modal
       ScoreBreakdown.jsx        // Detailed scoring
       ApproachTips.jsx          // Running tips
       RoadConditions.jsx        // Surface warnings
       
-    night/ DONE!
+    night/
       NightRunningCard.jsx      // Moon phase & visibility
       MoonPhaseVisual.jsx       // SVG moon display
       VisibilityMetrics.jsx     // Clarity calculations
       
-    tomorrow/ EH!
+    tomorrow/
       TomorrowOutfit.jsx        // Tomorrow's gear
       TimeSelector.jsx          // Hour picker
       
