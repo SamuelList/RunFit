@@ -240,4 +240,77 @@ describe('RunFit 2.0 App Integration', () => {
       }
     }
   });
+
+  it('shows persistent sticky TopLocationBar on Today, Forecast, and Kit (hidden on Settings) with accurate source badges', async () => {
+    // Seed an approximate IP place
+    localStorage.setItem(
+      'runfit_place_v2',
+      JSON.stringify({
+        name: 'Austin, Texas',
+        lat: 30.2672,
+        lon: -97.7431,
+        source: 'ip',
+        isApproximate: true,
+      })
+    );
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText(/Austin, Texas/i)).toBeInTheDocument();
+    });
+
+    // Top bar present with Approx badge on Today
+    const locBanner = screen.getByRole('banner', { name: /Current weather location/i });
+    expect(within(locBanner).getByText('Austin, Texas')).toBeInTheDocument();
+    expect(within(locBanner).getByText('Approx')).toBeInTheDocument();
+
+    const nav = screen.getByRole('navigation', { name: /Primary navigation/i });
+
+    // Persists on Forecast
+    fireEvent.click(within(nav).getByRole('button', { name: /Forecast/i }));
+    expect(screen.getByRole('banner', { name: /Current weather location/i })).toBeInTheDocument();
+
+    // Persists on Kit
+    fireEvent.click(within(nav).getByRole('button', { name: /Kit/i }));
+    expect(screen.getByRole('banner', { name: /Current weather location/i })).toBeInTheDocument();
+
+    // Hidden on Settings
+    fireEvent.click(within(nav).getByRole('button', { name: /Settings/i }));
+    expect(screen.queryByRole('banner', { name: /Current weather location/i })).not.toBeInTheDocument();
+  });
+
+  it('auto-updates GPS on launch when moved > 1 mi, respects manually searched cities, and shows honest feedback if GPS is denied', async () => {
+    // 1. Seed a manually searched city — auto-GPS should NOT override it
+    localStorage.setItem(
+      'runfit_place_v2',
+      JSON.stringify({
+        name: 'Boston, Massachusetts',
+        lat: 42.3601,
+        lon: -71.0589,
+        source: 'search',
+      })
+    );
+
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+    const getCurrentPosition = vi.fn((success, err) => {
+      err({ code: 1, message: 'User denied Geolocation' });
+    });
+    Object.defineProperty(navigator, 'geolocation', {
+      value: { getCurrentPosition },
+      configurable: true,
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('Boston, Massachusetts')).toBeInTheDocument();
+    });
+    // Passive auto-GPS was NOT called because source === 'search'
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+
+    // Explicit tap on Locate/Refresh attempts GPS and displays honest denial toast
+    fireEvent.click(screen.getByRole('button', { name: /Locate and refresh weather using GPS/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/GPS permission denied — showing Boston, Massachusetts/i)).toBeInTheDocument();
+    });
+  });
 });

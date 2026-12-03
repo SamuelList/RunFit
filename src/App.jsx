@@ -5,6 +5,7 @@ import {
   AtmosphericBackdrop,
   FloatingTabBar,
   ToastBanner,
+  TopLocationBar,
 } from './components/ios';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import TodayTab from './features/today/TodayTab';
@@ -124,10 +125,16 @@ function RunFitShell() {
   const {
     weather,
     profile,
+    place,
     activeTab,
     setActiveTab,
     currentAnalysis,
     toast,
+    debugActive,
+    refreshing,
+    openSheet,
+    refreshWithGPS,
+    clearDebugScenario,
   } = useApp();
 
   useEffect(() => {
@@ -141,6 +148,7 @@ function RunFitShell() {
       ? currentAnalysis?.kit?.comfort
       : currentAnalysis?.kit?.performance;
   const activeKitCount = activeKitItems?.length ?? 0;
+  const showLocationBar = activeTab !== 'settings';
 
   return (
     <div className="relative min-h-[100dvh] text-[var(--rf-text-primary)]">
@@ -153,9 +161,26 @@ function RunFitShell() {
 
       <ToastBanner message={toast} visible={Boolean(toast)} />
 
+      {showLocationBar ? (
+        <TopLocationBar
+          place={place}
+          debugActive={debugActive}
+          refreshing={refreshing}
+          onOpenLocation={() => openSheet('location')}
+          onRefreshGPS={refreshWithGPS}
+          onClearDebug={clearDebugScenario}
+        />
+      ) : null}
+
       {/* Native iOS-style instant tab swap (avoids AnimatePresence mode="wait" blank-screen races
           and prevents iOS WebKit GPU layer eviction on tall backdrop-filter glass views) */}
-      <main className="mx-auto max-w-3xl px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 lg:max-w-5xl">
+      <main
+        className={`mx-auto max-w-3xl px-4 sm:px-6 lg:max-w-5xl ${
+          showLocationBar
+            ? 'pt-1.5'
+            : 'pt-[max(0.75rem,env(safe-area-inset-top))]'
+        }`}
+      >
         <TabErrorBoundary key={activeTab}>
           {renderActiveTab(activeTab)}
         </TabErrorBoundary>

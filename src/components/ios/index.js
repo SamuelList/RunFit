@@ -4,6 +4,7 @@ export { HourlyChart } from './HourlyChart';
 export { PrecipTimeline } from './PrecipTimeline';
 export { WindCompass } from './WindCompass';
 export { FloatingTabBar } from './FloatingTabBar';
+export { TopLocationBar } from './TopLocationBar';
 export { IOSSheet } from './IOSSheet';
 export {
   SegmentedControl,

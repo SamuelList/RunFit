@@ -107,8 +107,6 @@ export function ForecastTab() {
           Forecast
         </h1>
         <p className="mt-0.5 text-[13.5px] font-medium text-[var(--rf-text-secondary)]">
-          {place?.name || 'Current Location'}
-          <span className="mx-1.5 opacity-50">·</span>
           {SESSION_META[session.sessionType]?.label || 'Easy Run'}
           <span className="mx-1.5 opacity-50">·</span>
           <span className="tabular-nums">{formatDuration(session.durationMin)}</span>

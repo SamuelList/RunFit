@@ -157,103 +157,168 @@ export function AppProvider({ children }) {
     [loadWeatherForPlace, showToast]
   );
 
-  // GPS refresh (non-blocking — never traps the user on a splash screen!)
-  const refreshWithGPS = useCallback(async () => {
-    setRefreshing(true);
-    setError('');
-    try {
+  // Lightweight Haversine distance (km) to detect meaningful travel (> 1.6 km ≈ 1 mi)
+  const distanceKm = (lat1, lon1, lat2, lon2) => {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  };
+
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  const weatherRef = useRef(weather);
+  weatherRef.current = weather;
+  const lastAutoGpsCheckRef = useRef(0);
+
+  // Silent background GPS check when in Auto/GPS mode (gps, ip, or default).
+  // Never overrides a manually searched city.
+  const silentAutoGPSCheck = useCallback(
+    async ({ allowIpFallback = false } = {}) => {
+      const currentPlace = placeRef.current;
+      if (!currentPlace || currentPlace.source === 'search') return;
+
+      lastAutoGpsCheckRef.current = Date.now();
+
       if ('geolocation' in navigator && window.isSecureContext) {
-        const pos = await new Promise((resolve, reject) =>
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: false,
-            timeout: 7000,
-            maximumAge: 300000,
-          })
-        );
-        const { latitude, longitude } = pos.coords;
-        const gpsPlace = {
-          name: place.source === 'gps' ? place.name : 'Current Location',
-          lat: latitude,
-          lon: longitude,
-          source: 'gps',
-        };
-        setPlaceState(gpsPlace);
-        savePlace(gpsPlace);
+        try {
+          const pos = await new Promise((resolve, reject) =>
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: false,
+              timeout: 6500,
+              maximumAge: 300000,
+            })
+          );
+          const { latitude, longitude } = pos.coords;
+          const movedKm = distanceKm(currentPlace.lat, currentPlace.lon, latitude, longitude);
+          const upgradedFromNonGps = currentPlace.source !== 'gps';
 
-        // Fetch weather and reverse geocode in parallel
-        const [wxData, prettyName] = await Promise.all([
-          loadWeatherForPlace(gpsPlace, { silent: true }),
-          reverseGeocodeCoords(latitude, longitude).catch(() => ''),
-        ]);
-
-        if (prettyName) {
-          const named = { ...gpsPlace, name: prettyName };
-          setPlaceState(named);
-          savePlace(named);
-        }
-        if (wxData) showToast('Weather updated');
-        return;
-      }
-      // Fallback: refresh current place
-      const wxData = await loadWeatherForPlace(place, { silent: true });
-      if (wxData) showToast('Weather refreshed');
-    } catch {
-      const wxData = await loadWeatherForPlace(place, { silent: true });
-      if (wxData) showToast('Weather refreshed');
-    } finally {
-      setRefreshing(false);
-    }
-  }, [place, loadWeatherForPlace, showToast]);
-
-  // Initial mount: stale-while-revalidate (instant UI + background refresh)
-  const didInitRef = useRef(false);
-  useEffect(() => {
-    if (didInitRef.current) return;
-    didInitRef.current = true;
-
-    const saved = loadPlace();
-    // Immediately refresh weather for saved place in background
-    loadWeatherForPlace(saved, { silent: Boolean(weather) });
-
-    // Only attempt passive IP/GPS detection if user is still on default placeholder
-    if (saved.source === 'default') {
-      if ('geolocation' in navigator && window.isSecureContext) {
-        navigator.geolocation.getCurrentPosition(
-          async (pos) => {
-            const { latitude, longitude } = pos.coords;
-            const pretty = await reverseGeocodeCoords(latitude, longitude).catch(() => 'Current Location');
+          if (upgradedFromNonGps || movedKm > 1.6) {
+            const pretty = await reverseGeocodeCoords(latitude, longitude).catch(() => '');
             const gpsPlace = {
-              name: pretty || 'Current Location',
+              name: pretty || (currentPlace.source === 'gps' ? currentPlace.name : 'Current Location'),
               lat: latitude,
               lon: longitude,
               source: 'gps',
             };
             setPlaceState(gpsPlace);
             savePlace(gpsPlace);
-            loadWeatherForPlace(gpsPlace, { silent: true });
-          },
-          async () => {
-            const ipPlace = await detectIpLocation();
-            if (ipPlace.source === 'ip') {
-              setPlaceState(ipPlace);
-              savePlace(ipPlace);
-              loadWeatherForPlace(ipPlace, { silent: true });
+            await loadWeatherForPlace(gpsPlace, { silent: true });
+          } else {
+            // Same area: silently refresh weather if stale (> 10 min)
+            const fetchedAt = weatherRef.current?.fetchedAtMs ?? 0;
+            if (Date.now() - fetchedAt > 10 * 60 * 1000) {
+              await loadWeatherForPlace(currentPlace, { silent: true });
             }
-          },
-          { timeout: 6000, maximumAge: 600000 }
-        );
-      } else {
-        detectIpLocation().then((ipPlace) => {
-          if (ipPlace.source === 'ip') {
-            setPlaceState(ipPlace);
-            savePlace(ipPlace);
-            loadWeatherForPlace(ipPlace, { silent: true });
           }
-        });
+          return;
+        } catch {
+          // Silent failure on passive check; fall through to IP only if on default
+        }
       }
+
+      if (allowIpFallback && currentPlace.source === 'default') {
+        const ipPlace = await detectIpLocation();
+        if (ipPlace.source === 'ip') {
+          setPlaceState(ipPlace);
+          savePlace(ipPlace);
+          await loadWeatherForPlace(ipPlace, { silent: true });
+        }
+      }
+    },
+    [loadWeatherForPlace]
+  );
+
+  // Explicit GPS Locate & Refresh button (always attempts fresh GPS + gives honest feedback)
+  const refreshWithGPS = useCallback(async () => {
+    setRefreshing(true);
+    setError('');
+    const prevPlace = placeRef.current;
+
+    try {
+      if (!('geolocation' in navigator) || !window.isSecureContext) {
+        const wxData = await loadWeatherForPlace(prevPlace, { silent: true });
+        if (wxData) showToast(`GPS unavailable — refreshed ${prevPlace.name}`);
+        return;
+      }
+
+      const pos = await new Promise((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 8000,
+          maximumAge: 60000,
+        })
+      );
+      const { latitude, longitude } = pos.coords;
+      const tempPlace = {
+        name: prevPlace.source === 'gps' ? prevPlace.name : 'Current Location',
+        lat: latitude,
+        lon: longitude,
+        source: 'gps',
+      };
+      setPlaceState(tempPlace);
+      savePlace(tempPlace);
+
+      const [wxData, prettyName] = await Promise.all([
+        loadWeatherForPlace(tempPlace, { silent: true }),
+        reverseGeocodeCoords(latitude, longitude).catch(() => ''),
+      ]);
+
+      const finalName = prettyName || tempPlace.name;
+      if (prettyName) {
+        const named = { ...tempPlace, name: prettyName };
+        setPlaceState(named);
+        savePlace(named);
+      }
+
+      if (wxData) {
+        if (finalName && finalName !== prevPlace.name) {
+          showToast(`Updated to ${finalName}`);
+        } else {
+          showToast('Location & weather updated');
+        }
+      }
+    } catch (err) {
+      const wxData = await loadWeatherForPlace(prevPlace, { silent: true });
+      if (err && err.code === 1) {
+        showToast(`GPS permission denied — showing ${prevPlace.name}`);
+      } else if (wxData) {
+        showToast(`GPS unavailable — refreshed ${prevPlace.name}`);
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadWeatherForPlace, showToast]);
+
+  // Initial mount: stale-while-revalidate (instant UI + background weather & auto-GPS)
+  const didInitRef = useRef(false);
+  useEffect(() => {
+    if (didInitRef.current) return;
+    didInitRef.current = true;
+
+    const saved = loadPlace();
+    loadWeatherForPlace(saved, { silent: Boolean(weather) });
+
+    // Auto-check GPS on launch whenever not locked to a manually searched city
+    if (saved.source !== 'search') {
+      silentAutoGPSCheck({ allowIpFallback: saved.source === 'default' });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Re-check GPS when returning to foreground on iPhone (throttled to >= 5 min)
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastAutoGpsCheckRef.current < 5 * 60 * 1000) return;
+      silentAutoGPSCheck({ allowIpFallback: false });
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [silentAutoGPSCheck]);
 
   // Debug scenario handlers
   const applyDebugScenario = useCallback(
