@@ -54,6 +54,7 @@ const DEFAULT_PROFILE: RunnerProfile = {
   twilightTerms: 'dawn-dusk',
   kitPreference: 'performance',
   showNightVisibilityCard: false,
+  geminiModel: 'auto',
 };
 
 function makeCanonicalForecast(params: {

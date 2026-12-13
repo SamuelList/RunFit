@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../state/AppContext';
 import { GEAR_CATALOG } from '../../engine/gearCatalog';
+import { getGeminiModelDisplayName } from '../../engine/geminiModels';
 
 function renderInlineBold(text, keyPrefix) {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
@@ -141,6 +142,7 @@ async function copyTextWithFallback(text) {
 
 export function AIGearAdvisorCard({ targetDay = 'today' }) {
   const {
+    profile,
     aiAdvice,
     aiCooldownSec,
     getAIGearPrompt,
@@ -174,13 +176,37 @@ export function AIGearAdvisorCard({ targetDay = 'today' }) {
     return catalogOwned + customOwned;
   }, [inventory]);
 
+  const currentModelPreference = profile?.geminiModel || 'auto';
   const isLoading = aiAdvice.status === 'loading';
   const onCooldown = aiCooldownSec > 0;
-  const isStale =
+  const isPromptStale =
     aiAdvice.status === 'success' &&
     Boolean(aiAdvice.promptSignature) &&
     Boolean(currentPrompt) &&
     aiAdvice.promptSignature !== currentPrompt;
+  const isModelStale =
+    aiAdvice.status === 'success' &&
+    Boolean(aiAdvice.requestedModel) &&
+    aiAdvice.requestedModel !== currentModelPreference;
+  const isStale = isPromptStale || isModelStale;
+
+  const staleNoticeText =
+    isModelStale && !isPromptStale
+      ? 'Gemini model changed in Settings since this advice.'
+      : isModelStale && isPromptStale
+        ? 'Conditions, closet, or Gemini model changed since this advice.'
+        : 'Weather, session, or closet changed since this advice.';
+
+  const producedModelId =
+    aiAdvice.model ||
+    (aiAdvice.requestedModel && aiAdvice.requestedModel !== 'auto'
+      ? aiAdvice.requestedModel
+      : '');
+  const producedModelName = getGeminiModelDisplayName(producedModelId);
+  const selectedModelLabel =
+    currentModelPreference === 'auto'
+      ? 'Auto'
+      : getGeminiModelDisplayName(currentModelPreference);
 
   const targetLabel =
     targetDay === 'tomorrow' && tomorrowPlan
@@ -234,7 +260,7 @@ export function AIGearAdvisorCard({ targetDay = 'today' }) {
             </h2>
           </div>
           <p className="mt-1 text-[12.5px] text-[var(--rf-text-secondary)]">
-            {targetLabel} · Uses your {ownedCount} owned closet item{ownedCount === 1 ? '' : 's'}
+            {targetLabel} · {ownedCount} owned item{ownedCount === 1 ? '' : 's'} · {selectedModelLabel}
           </p>
         </div>
 
@@ -350,8 +376,12 @@ export function AIGearAdvisorCard({ targetDay = 'today' }) {
       {aiAdvice.status === 'success' && aiAdvice.text ? (
         <div className="space-y-2.5 border-t border-[var(--rf-separator)] pt-3">
           {isStale ? (
-            <div className="flex items-center justify-between gap-2 rounded-[12px] bg-amber-500/[0.10] px-3 py-1.5 text-[12px] text-amber-800 dark:bg-amber-400/[0.12] dark:text-amber-200">
-              <span>Weather, session, or closet changed since this advice.</span>
+            <div
+              role="status"
+              data-testid="ai-gear-advice-stale"
+              className="flex items-center justify-between gap-2 rounded-[12px] bg-amber-500/[0.10] px-3 py-1.5 text-[12px] text-amber-800 dark:bg-amber-400/[0.12] dark:text-amber-200"
+            >
+              <span>{staleNoticeText}</span>
               <button
                 type="button"
                 disabled={onCooldown}
@@ -360,6 +390,28 @@ export function AIGearAdvisorCard({ targetDay = 'today' }) {
               >
                 Refresh
               </button>
+            </div>
+          ) : null}
+
+          {producedModelId ? (
+            <div
+              data-testid="ai-gear-advice-model"
+              className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-[var(--rf-text-secondary)]"
+            >
+              <span>Model:</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--rf-control-bg)] px-2.5 py-0.5 font-medium text-[var(--rf-text-primary)]">
+                <span>{producedModelName}</span>
+                {producedModelName !== producedModelId ? (
+                  <code className="font-mono text-[10.5px] text-[var(--rf-text-tertiary)]">
+                    {producedModelId}
+                  </code>
+                ) : null}
+              </span>
+              {aiAdvice.note === 'retried-with-flash' ? (
+                <span className="text-[11px] text-amber-700 dark:text-amber-300">
+                  (server fallback)
+                </span>
+              ) : null}
             </div>
           ) : null}
 

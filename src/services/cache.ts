@@ -15,9 +15,13 @@ import type {
   UnitSystem,
 } from '../engine/types';
 import { GEAR_CATALOG, GEAR_CATEGORIES } from '../engine/gearCatalog';
+import {
+  DEFAULT_GEMINI_MODEL_PREFERENCE,
+  normalizeGeminiModelPreference,
+} from '../engine/geminiModels';
 import { clamp } from '../engine/units';
 
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.2.0';
 
 export const INVENTORY_STORAGE_KEY = 'runfit_inventory_v1';
 
@@ -63,6 +67,7 @@ export const DEFAULT_PROFILE: RunnerProfile = {
   twilightTerms: 'dawn-dusk',
   kitPreference: 'performance',
   showNightVisibilityCard: false,
+  geminiModel: DEFAULT_GEMINI_MODEL_PREFERENCE,
 };
 
 export const DEFAULT_SESSION: SessionContext = {
@@ -216,6 +221,7 @@ function sanitizeV2Profile(raw: Record<string, unknown>): RunnerProfile {
       typeof raw.showNightVisibilityCard === 'boolean'
         ? raw.showNightVisibilityCard
         : DEFAULT_PROFILE.showNightVisibilityCard,
+    geminiModel: normalizeGeminiModelPreference(raw.geminiModel),
   };
 }
 

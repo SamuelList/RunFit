@@ -1,3 +1,5 @@
+import type { GeminiModelPreference } from '../engine/types';
+
 /**
  * Frontend client for Netlify Functions:
  * - POST /api/generate-gear  -> netlify/functions/generate-gear.mjs
@@ -14,6 +16,7 @@ export type AIGearResponse =
   | {
       ok: true;
       advice: string;
+      model?: string;
       note?: string;
     }
   | {
@@ -23,6 +26,11 @@ export type AIGearResponse =
       remainingMs?: number;
       status?: number;
     };
+
+export interface RequestAIGearOptions {
+  model?: GeminiModelPreference;
+  fetchImpl?: typeof fetch;
+}
 
 const GENERATE_GEAR_ENDPOINT = '/api/generate-gear';
 const COOLDOWN_ENDPOINT = '/api/cooldown';
@@ -34,8 +42,15 @@ function formatCooldownSeconds(remainingMs: number): number {
 
 export async function requestAIGearAdvice(
   prompt: string,
-  fetchImpl: typeof fetch = fetch
+  optionsOrFetch?: RequestAIGearOptions | typeof fetch
 ): Promise<AIGearResponse> {
+  const fetchImpl: typeof fetch =
+    typeof optionsOrFetch === 'function'
+      ? optionsOrFetch
+      : optionsOrFetch?.fetchImpl ?? fetch;
+  const model: GeminiModelPreference | undefined =
+    typeof optionsOrFetch === 'function' ? undefined : optionsOrFetch?.model;
+
   if (!prompt || !prompt.trim()) {
     return {
       ok: false,
@@ -48,10 +63,14 @@ export async function requestAIGearAdvice(
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
+    const payload: { prompt: string; model?: GeminiModelPreference } = model
+      ? { prompt, model }
+      : { prompt };
+
     const res = await fetchImpl(GENERATE_GEAR_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
 
@@ -78,6 +97,9 @@ export async function requestAIGearAdvice(
       return {
         ok: true,
         advice: body.data.trim(),
+        ...(typeof body.model === 'string' && body.model.trim()
+          ? { model: body.model.trim() }
+          : {}),
         ...(typeof body.note === 'string' ? { note: body.note } : {}),
       };
     }

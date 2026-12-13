@@ -39,6 +39,8 @@ const AppContext = createContext(null);
 const INITIAL_AI_ADVICE = {
   status: 'idle',
   text: '',
+  model: '',
+  requestedModel: '',
   note: '',
   errorKind: '',
   errorMessage: '',
@@ -686,14 +688,17 @@ export function AppProvider({ children }) {
     [weather, tomorrowPlan, currentAnalysis, place, session, profile, inventory]
   );
 
-  // POST the exact prompt to /api/generate-gear and surface real responses or honest errors
+  // POST the exact prompt + selected Gemini model to /api/generate-gear
   const askAIGear = useCallback(
     async (targetDay = 'today') => {
       const prompt = getAIGearPrompt(targetDay);
+      const selectedModel = profile.geminiModel || 'auto';
       if (!prompt) {
         setAiAdvice({
           status: 'error',
           text: '',
+          model: '',
+          requestedModel: selectedModel,
           note: '',
           errorKind: 'server_error',
           errorMessage: 'Weather data is still loading — try again in a moment.',
@@ -707,6 +712,8 @@ export function AppProvider({ children }) {
       setAiAdvice({
         status: 'loading',
         text: '',
+        model: '',
+        requestedModel: selectedModel,
         note: '',
         errorKind: '',
         errorMessage: '',
@@ -714,13 +721,15 @@ export function AppProvider({ children }) {
         promptSignature: prompt,
       });
 
-      const res = await requestAIGearAdvice(prompt);
+      const res = await requestAIGearAdvice(prompt, { model: selectedModel });
       if (aiReqIdRef.current !== reqId) return;
 
       if (res.ok) {
         setAiAdvice({
           status: 'success',
           text: res.advice,
+          model: res.model || (selectedModel === 'auto' ? '' : selectedModel),
+          requestedModel: selectedModel,
           note: res.note || '',
           errorKind: '',
           errorMessage: '',
@@ -735,6 +744,8 @@ export function AppProvider({ children }) {
         setAiAdvice({
           status: 'error',
           text: '',
+          model: '',
+          requestedModel: selectedModel,
           note: '',
           errorKind: res.kind,
           errorMessage: res.message,
@@ -743,7 +754,7 @@ export function AppProvider({ children }) {
         });
       }
     },
-    [getAIGearPrompt]
+    [getAIGearPrompt, profile.geminiModel]
   );
 
   const clearAIAdvice = useCallback(() => {

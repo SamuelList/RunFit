@@ -92,6 +92,7 @@ const FIXTURE_PROFILE: RunnerProfile = {
   twilightTerms: 'dawn-dusk',
   kitPreference: 'performance',
   showNightVisibilityCard: false,
+  geminiModel: 'auto',
 };
 
 const FIXTURE_SESSION: SessionContext = {
@@ -217,6 +218,57 @@ describe('AI Gear Service HTTP Handling', () => {
       ok: true,
       advice: '### Recommended Outfit\n- Long-Sleeve Tech Shirt\n- Running Shorts',
     });
+  });
+
+  it('sends selected model in POST payload, surfaces resolved model on 200, and handles 400 unsupported model', async () => {
+    const mockFetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        success: true,
+        data: 'Outfit advice',
+        model: 'gemini-4-hydrogen',
+      }),
+    }));
+
+    const result = await requestAIGearAdvice('Prompt text', {
+      model: 'gemini-4-hydrogen',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/api/generate-gear',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ prompt: 'Prompt text', model: 'gemini-4-hydrogen' }),
+      })
+    );
+    expect(result).toEqual({
+      ok: true,
+      advice: 'Outfit advice',
+      model: 'gemini-4-hydrogen',
+    });
+
+    const mock400 = vi.fn(async () => ({
+      ok: false,
+      status: 400,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        success: false,
+        error: 'Unsupported model',
+      }),
+    }));
+    const errRes = await requestAIGearAdvice('Prompt text', {
+      model: 'gemini-4-hydrogen',
+      fetchImpl: mock400 as unknown as typeof fetch,
+    });
+    expect(errRes.ok).toBe(false);
+    if (!errRes.ok) {
+      expect(errRes.kind).toBe('server_error');
+      expect(errRes.status).toBe(400);
+      expect(errRes.message).toMatch(/unsupported model/i);
+    }
   });
 
   it('handles 429 cooldown with remainingMs and plain user-facing message', async () => {
