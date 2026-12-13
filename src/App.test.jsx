@@ -1,8 +1,9 @@
 import React from 'react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import App from './App';
 import { computeSunEvents } from './engine/solar';
+import { createDefaultInventory, INVENTORY_STORAGE_KEY } from './services/cache';
 
 function buildMockWeather() {
   const now = Date.now();
@@ -311,6 +312,203 @@ describe('RunFit 2.0 App Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Locate and refresh weather using GPS/i }));
     await waitFor(() => {
       expect(screen.getByText(/GPS permission denied — showing Boston, Massachusetts/i)).toBeInTheDocument();
+    });
+  });
+
+  describe('AI Gear Advisor & Editable Gear Inventory', () => {
+    const originalFetch = global.fetch;
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+      vi.restoreAllMocks();
+    });
+
+    it('opens Quick Closet Setup on first run with Running Vest unchecked and saves completion to runfit_inventory_v1', async () => {
+      render(<App />);
+
+      const dialog = await screen.findByRole('dialog', { name: /Quick Closet Setup/i });
+      const vestToggle = within(dialog).getByRole('switch', { name: /Own Running Vest/i });
+      expect(vestToggle).toHaveAttribute('aria-checked', 'false');
+
+      const windbreakerToggle = within(dialog).getByRole('switch', {
+        name: /Own Windbreaker Shell/i,
+      });
+      expect(windbreakerToggle).toHaveAttribute('aria-checked', 'true');
+
+      // Uncheck Windbreaker and save
+      fireEvent.click(windbreakerToggle);
+      fireEvent.click(within(dialog).getByRole('button', { name: /Save My Closet/i }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: /Quick Closet Setup/i })).not.toBeInTheDocument();
+      });
+
+      const saved = JSON.parse(localStorage.getItem(INVENTORY_STORAGE_KEY));
+      expect(saved.setupCompleted).toBe(true);
+      expect(saved.ownedCatalog.vest).toBe(false);
+      expect(saved.ownedCatalog.windbreaker).toBe(false);
+    });
+
+    it('lets the runner toggle catalog items, add & delete custom gear, and reset defaults in Kit -> My Closet', async () => {
+      localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(createDefaultInventory(true)));
+      render(<App />);
+      await waitFor(() => {
+        expect(screen.getByText(/Kansas City/i)).toBeInTheDocument();
+      });
+
+      const nav = screen.getByRole('navigation', { name: /Primary navigation/i });
+      fireEvent.click(within(nav).getByRole('button', { name: /Kit/i }));
+
+      // Switch Kit sub-view to My Closet
+      fireEvent.click(screen.getByRole('radio', { name: /My Closet/i }));
+      expect(screen.getByText(/My Running Closet/i)).toBeInTheDocument();
+
+      // Running Vest starts unchecked
+      const vestSwitch = screen.getByRole('switch', { name: /Own Running Vest/i });
+      expect(vestSwitch).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(vestSwitch);
+      expect(JSON.parse(localStorage.getItem(INVENTORY_STORAGE_KEY)).ownedCatalog.vest).toBe(true);
+
+      // Add a custom item via CustomGearSheet
+      fireEvent.click(screen.getByRole('button', { name: /Add Custom/i }));
+      const addDialog = await screen.findByRole('dialog', { name: /Add Custom Gear/i });
+      fireEvent.change(within(addDialog).getByLabelText(/Item Name/i), {
+        target: { value: 'Patagonia Houdini Jacket' },
+      });
+      fireEvent.change(within(addDialog).getByLabelText(/Temperature \/ Conditions Hint/i), {
+        target: { value: '35–55°F windy' },
+      });
+      fireEvent.click(within(addDialog).getByRole('button', { name: /Add to Closet/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Patagonia Houdini Jacket')).toBeInTheDocument();
+      });
+      expect(
+        JSON.parse(localStorage.getItem(INVENTORY_STORAGE_KEY)).customItems[0].name
+      ).toBe('Patagonia Houdini Jacket');
+
+      // Delete custom item
+      fireEvent.click(screen.getByRole('button', { name: /Delete Patagonia Houdini Jacket/i }));
+      expect(screen.queryByText('Patagonia Houdini Jacket')).not.toBeInTheDocument();
+
+      // Reset defaults sets Running Vest back to false
+      fireEvent.click(screen.getByRole('button', { name: /Reset Defaults/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Confirm Reset/i }));
+      expect(JSON.parse(localStorage.getItem(INVENTORY_STORAGE_KEY)).ownedCatalog.vest).toBe(false);
+    });
+
+    it('wires AI Gear Advisor on BOTH Today and Kit tabs, handling 200 advice, 429 cooldown, and 500 key-not-configured', async () => {
+      localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(createDefaultInventory(true)));
+      const fetchMock = vi.fn();
+      global.fetch = fetchMock;
+
+      render(<App />);
+      await waitFor(() => {
+        expect(screen.getByText(/Kansas City/i)).toBeInTheDocument();
+      });
+
+      // 1. 200 OK on Today tab
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          success: true,
+          data: '### Recommended Outfit\n- Long-Sleeve Tech Shirt\n- Running Shorts',
+        }),
+      });
+
+      const todayAiCard = screen.getByRole('region', { name: /AI Gear Advisor/i });
+      fireEvent.click(within(todayAiCard).getByRole('button', { name: /Ask AI/i }));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('ai-gear-advice-output')).toHaveTextContent(
+          'Long-Sleeve Tech Shirt'
+        );
+      });
+
+      // Verify exact prompt POSTed contains weather & owned items, never unowned Running Vest
+      const postedBody = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(fetchMock.mock.calls[0][0]).toBe('/api/generate-gear');
+      expect(postedBody.prompt).toContain('Location: Kansas City, MO');
+      expect(postedBody.prompt).toContain('Long-Sleeve Tech Shirt');
+      expect(postedBody.prompt).not.toContain('Running Vest');
+
+      // Shared state: switching to Kit tab displays the same AI advice card & result
+      const nav = screen.getByRole('navigation', { name: /Primary navigation/i });
+      fireEvent.click(within(nav).getByRole('button', { name: /Kit/i }));
+      const kitAiCard = screen.getByRole('region', { name: /AI Gear Advisor/i });
+      expect(within(kitAiCard).getByTestId('ai-gear-advice-output')).toHaveTextContent(
+        'Long-Sleeve Tech Shirt'
+      );
+
+      // 2. 500 GEMINI_API_KEY not configured -> plain honest message (no fake result)
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          success: false,
+          error: 'GEMINI_API_KEY not configured',
+        }),
+      });
+      fireEvent.click(within(kitAiCard).getByRole('button', { name: /Ask AI again/i }));
+      await waitFor(() => {
+        expect(within(kitAiCard).getByRole('alert')).toHaveTextContent(/not configured/i);
+      });
+      expect(screen.queryByTestId('ai-gear-advice-output')).not.toBeInTheDocument();
+
+      // 3. 429 Cooldown -> displays countdown and disables button
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          success: false,
+          error: 'Cooldown',
+          remainingMs: 35_000,
+        }),
+      });
+      fireEvent.click(within(kitAiCard).getByRole('button', { name: /Ask AI/i }));
+      await waitFor(() => {
+        expect(within(kitAiCard).getByRole('alert')).toHaveTextContent(/cooldown/i);
+        expect(within(kitAiCard).getByRole('button', { name: /Wait \d+s/i })).toBeDisabled();
+      });
+    });
+
+    it('copies exact prompt via Clipboard API with "Copied" confirmation and falls back to selectable sheet on iOS clipboard failure', async () => {
+      localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(createDefaultInventory(true)));
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true,
+      });
+
+      render(<App />);
+      await waitFor(() => {
+        expect(screen.getByText(/Kansas City/i)).toBeInTheDocument();
+      });
+
+      const aiCard = screen.getByRole('region', { name: /AI Gear Advisor/i });
+      fireEvent.click(within(aiCard).getByRole('button', { name: /Copy prompt for AI chat/i }));
+
+      await waitFor(() => {
+        expect(writeText).toHaveBeenCalledTimes(1);
+        expect(within(aiCard).getByText('Copied')).toBeInTheDocument();
+      });
+      const copiedPrompt = writeText.mock.calls[0][0];
+      expect(copiedPrompt).toContain('Kansas City, MO');
+      expect(copiedPrompt).toContain('Air Temp:');
+      expect(copiedPrompt).not.toContain('Running Vest');
+
+      // Simulate iOS Home Screen PWA clipboard failure -> opens PromptCopySheet fallback
+      writeText.mockRejectedValueOnce(new Error('NotAllowedError'));
+      document.execCommand = vi.fn(() => false);
+
+      fireEvent.click(within(aiCard).getByRole('button', { name: /Copied|Copy prompt for AI chat/i }));
+      const copyDialog = await screen.findByRole('dialog', { name: /Copy Prompt for AI Chat/i });
+      const textarea = within(copyDialog).getByLabelText(/AI gear prompt text/i);
+      expect(textarea.value).toBe(copiedPrompt);
     });
   });
 });

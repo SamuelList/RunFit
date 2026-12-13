@@ -28,6 +28,7 @@ import {
   ScoreRing,
   WindCompass,
 } from '../../components/ios';
+import { AIGearAdvisorCard } from '../kit/AIGearAdvisorCard';
 
 const SESSION_ORDER = ['recovery', 'easy', 'tempo', 'intervals', 'long', 'race'];
 const DURATION_OPTIONS = [30, 45, 60, 90, 120, 150];
@@ -623,7 +624,11 @@ export function TodayTab() {
                   key={item.key}
                   className="flex w-[64px] shrink-0 flex-col items-center gap-1.5"
                 >
-                  <GearIconBadge gearKey={item.key} category={item.category} size="md" />
+                  <GearIconBadge
+                    gearKey={item.replacesKey || item.key}
+                    category={item.category}
+                    size="md"
+                  />
                   <span className="line-clamp-2 text-center text-[11px] font-medium leading-tight text-[var(--rf-text-secondary)]">
                     {item.label}
                   </span>
@@ -647,6 +652,9 @@ export function TodayTab() {
               </p>
             ) : null}
           </button>
+
+          {/* AI Gear Advisor (same reusable card as Kit tab) */}
+          <AIGearAdvisorCard targetDay="today" />
 
           {/* Weather Telemetry Grid (4 Apple Weather-style glass tiles) */}
           <section aria-label="Weather telemetry" className="grid grid-cols-2 gap-3.5">

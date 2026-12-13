@@ -2,6 +2,7 @@ import type {
   BestRunWindow,
   CanonicalWeather,
   EvaluatedHourSlot,
+  GearInventory,
   HourlyWeatherPoint,
   MoonVisibilityInfo,
   RunnerProfile,
@@ -170,7 +171,8 @@ export function computeMoonVisibility(
 export function evaluateHourlyForecast(
   weather: CanonicalWeather,
   session: SessionContext,
-  profile: RunnerProfile
+  profile: RunnerProfile,
+  inventory?: GearInventory
 ): EvaluatedHourSlot[] {
   const hours = weather.hourly.slice(0, 48);
   const results: EvaluatedHourSlot[] = [];
@@ -188,6 +190,7 @@ export function evaluateHourlyForecast(
       session,
       profile,
       isDarkOrTwilight: !basePoint.isDay,
+      inventory,
     });
 
     const score = computeRunScore({
@@ -210,6 +213,7 @@ export function evaluateHourlyForecast(
             profile,
             wbgtF: score.wbgt.wbgtF,
             isDarkOrTwilight: !basePoint.isDay,
+            inventory,
           })
         : preliminaryKit;
 
@@ -355,7 +359,8 @@ export function buildTomorrowPlan(
   tomorrowHour: number,
   tomorrowSessionType: SessionContext['sessionType'],
   durationMin: number = 55,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  inventory?: GearInventory
 ): TomorrowPlan | null {
   const { tomorrowDateKey } = getLocationNowParts(weather.utcOffsetSeconds, nowMs);
   const fullIndex = weather.hourly.findIndex(
@@ -424,6 +429,7 @@ export function buildTomorrowPlan(
     session,
     profile,
     isDarkOrTwilight: !anchor.isDay,
+    inventory,
   });
 
   const score = computeRunScore({
@@ -443,6 +449,7 @@ export function buildTomorrowPlan(
     profile,
     wbgtF: score.wbgt.wbgtF,
     isDarkOrTwilight: !anchor.isDay,
+    inventory,
   });
 
   const pace = computePaceAdjustment({

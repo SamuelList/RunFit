@@ -1,5 +1,8 @@
 import type {
   CanonicalWeather,
+  CustomGearItem,
+  GearCategory,
+  GearInventory,
   HeatAcclimation,
   KitPreference,
   Place,
@@ -11,15 +14,22 @@ import type {
   TwilightTerms,
   UnitSystem,
 } from '../engine/types';
+import { GEAR_CATALOG, GEAR_CATEGORIES } from '../engine/gearCatalog';
 import { clamp } from '../engine/units';
 
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.1.0';
+
+export const INVENTORY_STORAGE_KEY = 'runfit_inventory_v1';
+
+/** Built-in gear keys unchecked by default on first run (e.g. running vest). */
+export const DEFAULT_UNOWNED_CATALOG_KEYS: readonly string[] = ['vest'];
 
 const STORAGE_KEYS = {
   profile: 'runfit_settings_v2',
   place: 'runfit_place_v2',
   weather: 'runfit_weather_cache_v2',
   checklist: 'runfit_checklist_v2',
+  inventory: INVENTORY_STORAGE_KEY,
   version: 'runfit_version',
   legacySettings: 'runGearSettings',
   legacyVersion: 'runGearVersion',
@@ -345,6 +355,108 @@ export function loadChecklist(): Record<string, boolean> {
 
 export function saveChecklist(items: Record<string, boolean>): void {
   writeJson(STORAGE_KEYS.checklist, items);
+}
+
+const VALID_GEAR_CATEGORIES = new Set<GearCategory>(GEAR_CATEGORIES.map((c) => c.key));
+
+export function createDefaultInventory(setupCompleted = false): GearInventory {
+  const unownedSet = new Set(DEFAULT_UNOWNED_CATALOG_KEYS);
+  const ownedCatalog: Record<string, boolean> = {};
+  for (const key of Object.keys(GEAR_CATALOG)) {
+    ownedCatalog[key] = !unownedSet.has(key);
+  }
+  return {
+    version: 1,
+    setupCompleted,
+    ownedCatalog,
+    customItems: [],
+  };
+}
+
+function sanitizeCustomGearItem(raw: unknown): CustomGearItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+  const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+  const rawCategory = obj.category as GearCategory;
+  if (!id || !name || !VALID_GEAR_CATEGORIES.has(rawCategory)) return null;
+
+  const notes = typeof obj.notes === 'string' && obj.notes.trim() ? obj.notes.trim() : undefined;
+  const tempHint =
+    typeof obj.tempHint === 'string' && obj.tempHint.trim() ? obj.tempHint.trim() : undefined;
+  const replacesKey =
+    typeof obj.replacesKey === 'string' && GEAR_CATALOG[obj.replacesKey]
+      ? obj.replacesKey
+      : undefined;
+
+  return {
+    id,
+    name,
+    category: rawCategory,
+    ...(notes ? { notes } : {}),
+    ...(tempHint ? { tempHint } : {}),
+    ...(replacesKey ? { replacesKey } : {}),
+    owned: typeof obj.owned === 'boolean' ? obj.owned : true,
+  };
+}
+
+function sanitizeInventory(raw: unknown): GearInventory {
+  const defaults = createDefaultInventory(false);
+  if (!raw || typeof raw !== 'object') return defaults;
+
+  const obj = raw as Record<string, unknown>;
+  const rawOwned =
+    obj.ownedCatalog && typeof obj.ownedCatalog === 'object'
+      ? (obj.ownedCatalog as Record<string, unknown>)
+      : {};
+
+  // Forward-compatible merge: keep every user boolean toggle, fill any newly added catalog items with defaults
+  const ownedCatalog: Record<string, boolean> = {};
+  for (const key of Object.keys(GEAR_CATALOG)) {
+    ownedCatalog[key] =
+      typeof rawOwned[key] === 'boolean' ? (rawOwned[key] as boolean) : defaults.ownedCatalog[key];
+  }
+
+  const seenIds = new Set<string>();
+  const customItems: CustomGearItem[] = [];
+  if (Array.isArray(obj.customItems)) {
+    for (const entry of obj.customItems) {
+      const cleaned = sanitizeCustomGearItem(entry);
+      if (!cleaned || seenIds.has(cleaned.id)) continue;
+      seenIds.add(cleaned.id);
+      customItems.push(cleaned);
+    }
+  }
+
+  return {
+    version: 1,
+    setupCompleted: typeof obj.setupCompleted === 'boolean' ? obj.setupCompleted : false,
+    ownedCatalog,
+    customItems,
+  };
+}
+
+/**
+ * Load user's gear inventory from versioned key `runfit_inventory_v1`.
+ * Non-destructive migration: never alters or wipes `runfit_settings_v2` or `runGearSettings`.
+ */
+export function loadInventory(): GearInventory {
+  const stored = readJson<unknown>(STORAGE_KEYS.inventory);
+  if (stored && typeof stored === 'object') {
+    return sanitizeInventory(stored);
+  }
+  return createDefaultInventory(false);
+}
+
+export function saveInventory(inventory: GearInventory): void {
+  const sanitized = sanitizeInventory(inventory);
+  writeJson(STORAGE_KEYS.inventory, sanitized);
+}
+
+export function resetInventory(preserveSetupCompleted = true): GearInventory {
+  const next = createDefaultInventory(preserveSetupCompleted);
+  saveInventory(next);
+  return next;
 }
 
 export function clearAllRunFitStorage(): void {

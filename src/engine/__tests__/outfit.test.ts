@@ -465,4 +465,229 @@ describe('Outfit & Kit Recommendation Engine', () => {
       }
     });
   });
+
+  describe('Gear inventory ownership filtering & substitutions', () => {
+    function makeInventory(
+      unownedKeys: string[] = [],
+      customItems: import('../types').CustomGearItem[] = []
+    ): import('../types').GearInventory {
+      const unowned = new Set(unownedKeys);
+      const ownedCatalog: Record<string, boolean> = {};
+      for (const key of Object.keys(GEAR_CATALOG)) {
+        ownedCatalog[key] = !unowned.has(key);
+      }
+      return {
+        version: 1,
+        setupCompleted: true,
+        ownedCatalog,
+        customItems,
+      };
+    }
+
+    it('never recommends Running Vest at 4–10°C (or 0–6°C) when vest is unowned, and substitutes or omits cleanly', () => {
+      // Baseline: when vest IS owned, 7°C easy run recommends vest in Comfort (kitTempC = 5°C)
+      const baselineWeather = makeWeather({
+        tempC: 7,
+        apparentC: 7,
+        windMs: 2.0,
+        windGustsMs: 3.0,
+        shortwaveWm2: 0,
+        isDay: false,
+      });
+      const baseline = computeKitRecommendation({
+        weather: baselineWeather,
+        session: { sessionType: 'easy', durationMin: 45 },
+        profile: DEFAULT_PROFILE,
+        inventory: makeInventory([]),
+      });
+      expect(keysOf(baseline.comfort)).toContain('vest');
+
+      // Test case 1: vest unowned, windbreaker owned — across 0..12°C, vest must NEVER appear
+      const noVestInv = makeInventory(['vest']);
+      for (let t = 0; t <= 12; t += 1) {
+        const rec = computeKitRecommendation({
+          weather: makeWeather({
+            tempC: t,
+            apparentC: t,
+            windMs: 2.0,
+            windGustsMs: 3.0,
+            shortwaveWm2: 0,
+            isDay: false,
+          }),
+          session: { sessionType: 'easy', durationMin: 45 },
+          profile: DEFAULT_PROFILE,
+          inventory: noVestInv,
+        });
+        expect(keysOf(rec.performance), `performance at ${t}°C`).not.toContain('vest');
+        expect(keysOf(rec.comfort), `comfort at ${t}°C`).not.toContain('vest');
+      }
+
+      // Specifically at 7°C (comfort kitTempC = 5°C), windbreaker substitutes for unowned vest
+      const substitutedAt7 = computeKitRecommendation({
+        weather: baselineWeather,
+        session: { sessionType: 'easy', durationMin: 45 },
+        profile: DEFAULT_PROFILE,
+        inventory: noVestInv,
+      });
+      expect(keysOf(substitutedAt7.comfort)).not.toContain('vest');
+      expect(keysOf(substitutedAt7.comfort)).toContain('windbreaker');
+
+      // At mild calm 10.5°C (comfort kitTempC = 8.5°C, in [8, 10) range), vest slot is omitted cleanly
+      const mildCalmNoVest = computeKitRecommendation({
+        weather: makeWeather({
+          tempC: 10.5,
+          apparentC: 10.5,
+          windMs: 1.5,
+          windGustsMs: 2.5,
+          shortwaveWm2: 0,
+          isDay: false,
+        }),
+        session: { sessionType: 'easy', durationMin: 45 },
+        profile: DEFAULT_PROFILE,
+        inventory: noVestInv,
+      });
+      expect(keysOf(mildCalmNoVest.comfort)).not.toContain('vest');
+      expect(keysOf(mildCalmNoVest.comfort)).not.toContain('windbreaker');
+      expect(keysOf(mildCalmNoVest.comfort)).not.toContain('light_jacket');
+
+      // Test case 2: vest, windbreaker, AND light_jacket all unowned at chilly 6°C (comfort kitTempC = 4°C)
+      // Engine upgrades long_sleeve -> thermal_base for core warmth and recommends none of the unowned shells
+      const noOuterShellsInv = makeInventory(['vest', 'windbreaker', 'light_jacket']);
+      const chillyFallback = computeKitRecommendation({
+        weather: makeWeather({
+          tempC: 6,
+          apparentC: 6,
+          windMs: 2.0,
+          windGustsMs: 3.0,
+          shortwaveWm2: 0,
+          isDay: false,
+        }),
+        session: { sessionType: 'easy', durationMin: 45 },
+        profile: DEFAULT_PROFILE,
+        inventory: noOuterShellsInv,
+      });
+      const comfortKeys = keysOf(chillyFallback.comfort);
+      expect(comfortKeys).not.toContain('vest');
+      expect(comfortKeys).not.toContain('windbreaker');
+      expect(comfortKeys).not.toContain('light_jacket');
+      expect(comfortKeys).toContain('thermal_base');
+    });
+
+    it('strictly filters out ALL unowned items across temperatures and maintains layering invariants', () => {
+      const unownedKeys = [
+        'vest',
+        'rain_shell',
+        'insulated_jacket',
+        'balaclava',
+        'mittens_liner',
+        'mittens',
+        'traction_spikes',
+        'headlamp',
+        'cooling_bandana',
+        'singlet',
+        'split_shorts',
+      ];
+      const sparseInventory = makeInventory(unownedKeys);
+      const unownedSet = new Set(unownedKeys);
+
+      const temps = [-16, -6, 0, 5, 9, 14, 22, 31];
+      for (const tempC of temps) {
+        const rec = computeKitRecommendation({
+          weather: makeWeather({
+            tempC,
+            apparentC: tempC - 2,
+            windMs: 8,
+            windGustsMs: 13,
+            precipMm: tempC <= 1 ? 1.2 : tempC < 15 ? 2.0 : 0,
+            precipProb: tempC < 15 ? 80 : 10,
+            weatherCode: tempC <= 0 ? 66 : tempC < 15 ? 61 : 1,
+            uvIndex: tempC >= 20 ? 9 : 2,
+            shortwaveWm2: tempC >= 20 ? 750 : 100,
+            isDay: tempC >= 10,
+          }),
+          session: { sessionType: 'long', durationMin: 90 },
+          profile: { ...DEFAULT_PROFILE, coldHands: true },
+          wbgtF: tempC >= 25 ? 79 : undefined,
+          isDarkOrTwilight: tempC < 10,
+          inventory: sparseInventory,
+        });
+
+        for (const kit of [rec.performance, rec.comfort]) {
+          const keys = keysOf(kit);
+          for (const key of keys) {
+            expect(unownedSet.has(key), `Unowned item "${key}" leaked at ${tempC}°C`).toBe(false);
+          }
+          // Invariant: arm_sleeves never paired with full-sleeve layers even after substitutions
+          if (keys.includes('arm_sleeves')) {
+            expect(keys).not.toContain('long_sleeve');
+            expect(keys).not.toContain('thermal_base');
+            expect(keys).not.toContain('windbreaker');
+            expect(keys).not.toContain('light_jacket');
+          }
+        }
+
+        // Since mittens & mittens_liner are unowned, handsLevel must never exceed 2 (medium_gloves)
+        expect(rec.handsLevel).toBeLessThanOrEqual(2);
+      }
+    });
+
+    it('swaps an owned custom item linked via replacesKey into the kit and ignores unowned custom items', () => {
+      const ownedCustomInv = makeInventory(['vest'], [
+        {
+          id: 'custom_houdini',
+          name: 'Patagonia Houdini Jacket',
+          category: 'outerwear',
+          replacesKey: 'windbreaker',
+          tempHint: '35–55°F windy runs',
+          owned: true,
+        },
+      ]);
+
+      const windyCoolRec = computeKitRecommendation({
+        weather: makeWeather({
+          tempC: 9,
+          apparentC: 7,
+          windMs: 9,
+          windGustsMs: 14,
+          shortwaveWm2: 0,
+          isDay: false,
+        }),
+        session: { sessionType: 'easy', durationMin: 45 },
+        profile: DEFAULT_PROFILE,
+        inventory: ownedCustomInv,
+      });
+
+      const customEntry = windyCoolRec.comfort.find((i) => i.key === 'custom_houdini');
+      expect(customEntry).toBeDefined();
+      expect(customEntry?.label).toBe('Patagonia Houdini Jacket');
+      expect(customEntry?.isCustom).toBe(true);
+      expect(customEntry?.replacesKey).toBe('windbreaker');
+
+      // Unowned custom item must NOT replace the slot
+      const unownedCustomInv = makeInventory(['vest', 'windbreaker'], [
+        {
+          id: 'custom_houdini',
+          name: 'Patagonia Houdini Jacket',
+          category: 'outerwear',
+          replacesKey: 'windbreaker',
+          owned: false,
+        },
+      ]);
+      const recWithoutCustom = computeKitRecommendation({
+        weather: makeWeather({
+          tempC: 9,
+          apparentC: 7,
+          windMs: 9,
+          windGustsMs: 14,
+          shortwaveWm2: 0,
+          isDay: false,
+        }),
+        session: { sessionType: 'easy', durationMin: 45 },
+        profile: DEFAULT_PROFILE,
+        inventory: unownedCustomInv,
+      });
+      expect(keysOf(recWithoutCustom.comfort)).not.toContain('custom_houdini');
+      expect(keysOf(recWithoutCustom.comfort)).not.toContain('windbreaker');
+    });
+  });
 });

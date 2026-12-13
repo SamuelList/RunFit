@@ -298,6 +298,23 @@ export interface GearCatalogEntry {
   proTip: string;
 }
 
+export interface CustomGearItem {
+  id: string;
+  name: string;
+  category: GearCategory;
+  notes?: string;
+  tempHint?: string;
+  replacesKey?: string; // Optional built-in GEAR_CATALOG key this custom piece replaces
+  owned: boolean;
+}
+
+export interface GearInventory {
+  version: 1;
+  setupCompleted: boolean;
+  ownedCatalog: Record<string, boolean>;
+  customItems: CustomGearItem[];
+}
+
 export interface RecommendedGearItem {
   key: string;
   label: string;
@@ -306,6 +323,10 @@ export interface RecommendedGearItem {
   reason?: string; // Short telemetry reason chip e.g. "Wind 18 mph", "After dusk"
   badgeTone?: 'neutral' | 'warm' | 'cold' | 'rain' | 'sun' | 'night' | 'safety' | 'fuel';
   optional?: boolean;
+  isCustom?: boolean;
+  customId?: string;
+  replacesKey?: string;
+  substitutedFrom?: string;
 }
 
 export interface KitRecommendation {

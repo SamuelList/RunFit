@@ -29,6 +29,11 @@ const GearGuideSheet = lazy(() => import('./features/sheets/GearGuideSheet'));
 const DebugSimulatorSheet = lazy(() =>
   import('./features/sheets/DebugSimulatorSheet')
 );
+const PromptCopySheet = lazy(() => import('./features/sheets/PromptCopySheet'));
+const CustomGearSheet = lazy(() => import('./features/sheets/CustomGearSheet'));
+const ClosetSetupSheet = lazy(() =>
+  import('./features/sheets/ClosetSetupSheet')
+);
 
 class TabErrorBoundary extends Component {
   constructor(props) {
@@ -102,6 +107,23 @@ function ActiveSheetHost() {
       ) : null}
       {activeSheet.type === 'debug' ? (
         <DebugSimulatorSheet open onClose={closeSheet} />
+      ) : null}
+      {activeSheet.type === 'promptCopy' ? (
+        <PromptCopySheet
+          open
+          onClose={closeSheet}
+          promptText={activeSheet.payload}
+        />
+      ) : null}
+      {activeSheet.type === 'customGear' ? (
+        <CustomGearSheet
+          open
+          onClose={closeSheet}
+          initialItem={activeSheet.payload}
+        />
+      ) : null}
+      {activeSheet.type === 'closetSetup' ? (
+        <ClosetSetupSheet open onClose={closeSheet} />
       ) : null}
     </Suspense>
   );

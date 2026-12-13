@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  buildAIGearPrompt,
   buildTomorrowPlan,
   computeCoachGuidance,
   computeHydrationPlan,
@@ -19,17 +20,31 @@ import {
   DEFAULT_SESSION,
   loadCachedWeather,
   loadChecklist,
+  loadInventory,
   loadPlace,
   loadProfile,
+  resetInventory,
   saveCachedWeather,
   saveChecklist,
+  saveInventory,
   savePlace,
   saveProfile,
 } from '../services/cache';
 import { applyDebugScenarioToWeather, fetchCanonicalWeather } from '../services/weatherService';
 import { detectIpLocation, reverseGeocodeCoords } from '../services/locationService';
+import { requestAIGearAdvice } from '../services/aiGearService';
 
 const AppContext = createContext(null);
+
+const INITIAL_AI_ADVICE = {
+  status: 'idle',
+  text: '',
+  note: '',
+  errorKind: '',
+  errorMessage: '',
+  generatedAtMs: null,
+  promptSignature: '',
+};
 
 export function AppProvider({ children }) {
   // Instant synchronous hydration from localStorage — zero splash screen delay!
@@ -41,8 +56,10 @@ export function AppProvider({ children }) {
     return loadCachedWeather(savedPlace.lat, savedPlace.lon);
   });
   const [checklist, setChecklistState] = useState(() => loadChecklist());
+  const [inventory, setInventoryState] = useState(() => loadInventory());
 
   const [activeTab, setActiveTab] = useState('today');
+  const [kitSubView, setKitSubView] = useState('recommended'); // 'recommended' | 'closet'
   const [loading, setLoading] = useState(() => !loadCachedWeather(loadPlace().lat, loadPlace().lon));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -50,9 +67,23 @@ export function AppProvider({ children }) {
   const [debugActive, setDebugActive] = useState(false);
   const [liveWeatherBackup, setLiveWeatherBackup] = useState(null);
 
+  // Shared AI Gear Advisor state (synced between Today and Kit tabs)
+  const [aiAdvice, setAiAdvice] = useState(INITIAL_AI_ADVICE);
+  const [aiCooldownEndsAtMs, setAiCooldownEndsAtMs] = useState(0);
+  const [aiCooldownSec, setAiCooldownSec] = useState(0);
+  const aiReqIdRef = useRef(0);
+
   // Sheet states (kept decoupled from forecast calculations!)
   const [activeSheet, setActiveSheet] = useState(null);
-  // activeSheet shape: null | { type: 'location' | 'score' | 'pace' | 'hydration' | 'hour' | 'gear' | 'gearGuide' | 'debug', payload?: any }
+  // activeSheet shape: null | { type: 'location' | 'score' | 'pace' | 'hydration' | 'hour' | 'gear' | 'gearGuide' | 'debug' | 'promptCopy' | 'customGear' | 'closetSetup', payload?: any }
+
+  const openSheet = useCallback((type, payload) => {
+    setActiveSheet({ type, payload });
+  }, []);
+
+  const closeSheet = useCallback(() => {
+    setActiveSheet(null);
+  }, []);
 
   const toastTimerRef = useRef(null);
   const showToast = useCallback((msg) => {
@@ -116,6 +147,110 @@ export function AppProvider({ children }) {
   const resetChecklist = useCallback(() => {
     setChecklistState({});
     saveChecklist({});
+  }, []);
+
+  // Gear Inventory ("My Closet") actions
+  const toggleCatalogItemOwned = useCallback((gearKey) => {
+    setInventoryState((prev) => {
+      const next = {
+        ...prev,
+        ownedCatalog: {
+          ...prev.ownedCatalog,
+          [gearKey]: !prev.ownedCatalog[gearKey],
+        },
+      };
+      saveInventory(next);
+      return next;
+    });
+  }, []);
+
+  const addCustomGearItem = useCallback(
+    (itemInput) => {
+      const name = String(itemInput?.name || '').trim();
+      if (!name) return null;
+      const newItem = {
+        id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        category: itemInput.category || 'tops',
+        ...(itemInput.tempHint?.trim() ? { tempHint: itemInput.tempHint.trim() } : {}),
+        ...(itemInput.notes?.trim() ? { notes: itemInput.notes.trim() } : {}),
+        ...(itemInput.replacesKey ? { replacesKey: itemInput.replacesKey } : {}),
+        owned: itemInput.owned !== false,
+      };
+      setInventoryState((prev) => {
+        const next = {
+          ...prev,
+          customItems: [newItem, ...prev.customItems],
+        };
+        saveInventory(next);
+        return next;
+      });
+      showToast(`Added "${name}" to your closet`);
+      return newItem;
+    },
+    [showToast]
+  );
+
+  const updateCustomGearItem = useCallback(
+    (id, patch) => {
+      setInventoryState((prev) => {
+        const next = {
+          ...prev,
+          customItems: prev.customItems.map((item) => {
+            if (item.id !== id) return item;
+            const merged = { ...item, ...patch };
+            const cleaned = {
+              id: item.id,
+              name: String(merged.name || item.name).trim() || item.name,
+              category: merged.category || item.category,
+              owned: typeof merged.owned === 'boolean' ? merged.owned : item.owned,
+              ...(merged.tempHint?.trim() ? { tempHint: merged.tempHint.trim() } : {}),
+              ...(merged.notes?.trim() ? { notes: merged.notes.trim() } : {}),
+              ...(merged.replacesKey ? { replacesKey: merged.replacesKey } : {}),
+            };
+            return cleaned;
+          }),
+        };
+        saveInventory(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const deleteCustomGearItem = useCallback(
+    (id) => {
+      setInventoryState((prev) => {
+        const next = {
+          ...prev,
+          customItems: prev.customItems.filter((item) => item.id !== id),
+        };
+        saveInventory(next);
+        return next;
+      });
+      showToast('Removed custom gear item');
+    },
+    [showToast]
+  );
+
+  const resetInventoryToDefaults = useCallback(() => {
+    const next = resetInventory(true);
+    setInventoryState(next);
+    showToast('Closet reset to defaults');
+  }, [showToast]);
+
+  const completeClosetSetup = useCallback((ownedPatch) => {
+    setInventoryState((prev) => {
+      const next = {
+        ...prev,
+        setupCompleted: true,
+        ownedCatalog: ownedPatch
+          ? { ...prev.ownedCatalog, ...ownedPatch }
+          : prev.ownedCatalog,
+      };
+      saveInventory(next);
+      return next;
+    });
   }, []);
 
   // Weather fetcher (canonical metric — never needs refetch on unit toggle!)
@@ -366,10 +501,47 @@ export function AppProvider({ children }) {
     setProfileState(DEFAULT_PROFILE);
     setSessionState(DEFAULT_SESSION);
     setChecklistState({});
+    setInventoryState(loadInventory());
+    setAiAdvice(INITIAL_AI_ADVICE);
+    setAiCooldownEndsAtMs(0);
+    setAiCooldownSec(0);
     setDebugActive(false);
     loadWeatherForPlace(DEFAULT_PLACE);
     showToast('App reset complete');
   }, [loadWeatherForPlace, showToast]);
+
+  // Live cooldown countdown ticker (1s granularity while active)
+  useEffect(() => {
+    if (!aiCooldownEndsAtMs) {
+      setAiCooldownSec(0);
+      return undefined;
+    }
+    const sync = () => {
+      const remaining = Math.ceil((aiCooldownEndsAtMs - Date.now()) / 1000);
+      if (remaining <= 0) {
+        setAiCooldownSec(0);
+        setAiCooldownEndsAtMs(0);
+      } else {
+        setAiCooldownSec(remaining);
+      }
+    };
+    sync();
+    const id = setInterval(sync, 1000);
+    return () => clearInterval(id);
+  }, [aiCooldownEndsAtMs]);
+
+  // One-time quick Closet Setup prompt on first launch when weather is ready
+  const didAutoPromptClosetRef = useRef(false);
+  useEffect(() => {
+    if (didAutoPromptClosetRef.current) return;
+    if (inventory.setupCompleted) {
+      didAutoPromptClosetRef.current = true;
+      return;
+    }
+    if (!weather || activeSheet) return;
+    didAutoPromptClosetRef.current = true;
+    setActiveSheet({ type: 'closetSetup' });
+  }, [inventory.setupCompleted, weather, activeSheet]);
 
   // ===== MEMOIZED ENGINE DERIVATIONS =====
   // Split into granular memos so changing UI state never recomputes 48h forecasts!
@@ -390,6 +562,7 @@ export function AppProvider({ children }) {
       session,
       profile,
       isDarkOrTwilight: isDark,
+      inventory,
     });
 
     const score = computeRunScore({
@@ -409,6 +582,7 @@ export function AppProvider({ children }) {
       profile,
       wbgtF: score.wbgt.wbgtF,
       isDarkOrTwilight: isDark,
+      inventory,
     });
 
     const pace = computePaceAdjustment({
@@ -444,15 +618,15 @@ export function AppProvider({ children }) {
     const isEvening = localHourNow >= 17 || localHourNow < 4;
 
     return { score, kit, pace, hydration, coach, moon, isEvening };
-  }, [weather, session, profile, twilight]);
+  }, [weather, session, profile, twilight, inventory]);
 
   // Single-pass 48h evaluation + Best Run Windows
   const forecastAnalysis = useMemo(() => {
     if (!weather) return { slots: [], bestWindows: { today: null, tomorrow: null } };
-    const slots = evaluateHourlyForecast(weather, session, profile);
+    const slots = evaluateHourlyForecast(weather, session, profile, inventory);
     const bestWindows = findBestRunWindows(slots, weather, profile);
     return { slots, bestWindows };
-  }, [weather, session, profile]);
+  }, [weather, session, profile, inventory]);
 
   // Tomorrow Plan
   const tomorrowPlan = useMemo(() => {
@@ -462,9 +636,120 @@ export function AppProvider({ children }) {
       profile,
       profile.tomorrowRunHour,
       profile.tomorrowSessionType,
-      session.durationMin
+      session.durationMin,
+      undefined,
+      inventory
     );
-  }, [weather, profile, session.durationMin]);
+  }, [weather, profile, session.durationMin, inventory]);
+
+  // Assemble the exact deterministic AI prompt (used for both Netlify Function POST and Copy Prompt)
+  const getAIGearPrompt = useCallback(
+    (targetDay = 'today') => {
+      if (!weather) return '';
+
+      if (targetDay === 'tomorrow' && tomorrowPlan) {
+        const tomorrowSession = {
+          sessionType: tomorrowPlan.sessionType,
+          durationMin:
+            tomorrowPlan.sessionType === 'long'
+              ? Math.max(session.durationMin, 90)
+              : session.durationMin,
+        };
+        return buildAIGearPrompt({
+          place,
+          weather,
+          point: tomorrowPlan.averagedPoint,
+          score: tomorrowPlan.score,
+          pace: tomorrowPlan.pace,
+          hydration: tomorrowPlan.hydration,
+          session: tomorrowSession,
+          profile,
+          inventory,
+          targetLabel: `Tomorrow ${tomorrowPlan.timeLabel}`,
+        });
+      }
+
+      if (!currentAnalysis) return '';
+      return buildAIGearPrompt({
+        place,
+        weather,
+        point: weather.current,
+        score: currentAnalysis.score,
+        pace: currentAnalysis.pace,
+        hydration: currentAnalysis.hydration,
+        session,
+        profile,
+        inventory,
+        targetLabel: 'Now',
+      });
+    },
+    [weather, tomorrowPlan, currentAnalysis, place, session, profile, inventory]
+  );
+
+  // POST the exact prompt to /api/generate-gear and surface real responses or honest errors
+  const askAIGear = useCallback(
+    async (targetDay = 'today') => {
+      const prompt = getAIGearPrompt(targetDay);
+      if (!prompt) {
+        setAiAdvice({
+          status: 'error',
+          text: '',
+          note: '',
+          errorKind: 'server_error',
+          errorMessage: 'Weather data is still loading — try again in a moment.',
+          generatedAtMs: null,
+          promptSignature: '',
+        });
+        return;
+      }
+
+      const reqId = ++aiReqIdRef.current;
+      setAiAdvice({
+        status: 'loading',
+        text: '',
+        note: '',
+        errorKind: '',
+        errorMessage: '',
+        generatedAtMs: null,
+        promptSignature: prompt,
+      });
+
+      const res = await requestAIGearAdvice(prompt);
+      if (aiReqIdRef.current !== reqId) return;
+
+      if (res.ok) {
+        setAiAdvice({
+          status: 'success',
+          text: res.advice,
+          note: res.note || '',
+          errorKind: '',
+          errorMessage: '',
+          generatedAtMs: Date.now(),
+          promptSignature: prompt,
+        });
+      } else {
+        if (res.kind === 'cooldown' && res.remainingMs) {
+          setAiCooldownEndsAtMs(Date.now() + res.remainingMs);
+          setAiCooldownSec(Math.max(1, Math.ceil(res.remainingMs / 1000)));
+        }
+        setAiAdvice({
+          status: 'error',
+          text: '',
+          note: '',
+          errorKind: res.kind,
+          errorMessage: res.message,
+          generatedAtMs: null,
+          promptSignature: prompt,
+        });
+      }
+    },
+    [getAIGearPrompt]
+  );
+
+  const clearAIAdvice = useCallback(() => {
+    aiReqIdRef.current += 1;
+    setAiAdvice(INITIAL_AI_ADVICE);
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -488,13 +773,27 @@ export function AppProvider({ children }) {
       loadWeatherForPlace,
       activeTab,
       setActiveTab,
+      kitSubView,
+      setKitSubView,
       activeSheet,
       setActiveSheet,
-      openSheet: (type, payload) => setActiveSheet({ type, payload }),
-      closeSheet: () => setActiveSheet(null),
+      openSheet,
+      closeSheet,
       checklist,
       toggleChecklistItem,
       resetChecklist,
+      inventory,
+      toggleCatalogItemOwned,
+      addCustomGearItem,
+      updateCustomGearItem,
+      deleteCustomGearItem,
+      resetInventoryToDefaults,
+      completeClosetSetup,
+      aiAdvice,
+      aiCooldownSec,
+      getAIGearPrompt,
+      askAIGear,
+      clearAIAdvice,
       resetAllSettings,
       hardReset,
       twilight,
@@ -522,10 +821,25 @@ export function AppProvider({ children }) {
       refreshWithGPS,
       loadWeatherForPlace,
       activeTab,
+      kitSubView,
       activeSheet,
+      openSheet,
+      closeSheet,
       checklist,
       toggleChecklistItem,
       resetChecklist,
+      inventory,
+      toggleCatalogItemOwned,
+      addCustomGearItem,
+      updateCustomGearItem,
+      deleteCustomGearItem,
+      resetInventoryToDefaults,
+      completeClosetSetup,
+      aiAdvice,
+      aiCooldownSec,
+      getAIGearPrompt,
+      askAIGear,
+      clearAIAdvice,
       resetAllSettings,
       hardReset,
       twilight,

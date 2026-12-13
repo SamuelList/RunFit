@@ -1,7 +1,7 @@
 // Service Worker for RunFit 2.0 PWA
 // Handles app shell offline caching + Open-Meteo / NWS API offline resilience
 
-const CACHE_VERSION = '2.0.2';
+const CACHE_VERSION = '2.1.0';
 const SHELL_CACHE = `runfit-shell-v${CACHE_VERSION}`;
 const ASSET_CACHE = `runfit-assets-v${CACHE_VERSION}`;
 const API_CACHE = `runfit-api-v${CACHE_VERSION}`;
@@ -71,6 +71,11 @@ self.addEventListener('fetch', (event) => {
 
   // Skip any other cross-origin requests
   if (url.origin !== self.location.origin) return;
+
+  // Never cache Netlify Function endpoints (/api/* or /.netlify/functions/*)
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/functions/')) {
+    return;
+  }
 
   // 2. HTML Navigation: Network-first so deployments update immediately, fallback to cached shell
   if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {

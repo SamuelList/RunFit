@@ -17,6 +17,8 @@ import {
 import { GEAR_CATEGORIES } from '../../engine/gearCatalog';
 import { SESSION_META } from '../../engine/scoring';
 import { formatDuration, formatTempWithUnit } from '../../engine/units';
+import { AIGearAdvisorCard } from './AIGearAdvisorCard';
+import { ClosetView } from './ClosetView';
 
 const REASON_BADGE_STYLES = {
   neutral:
@@ -42,6 +44,8 @@ export function KitTab() {
     checklist,
     toggleChecklistItem,
     resetChecklist,
+    kitSubView,
+    setKitSubView,
     openSheet,
     loading,
   } = useApp();
@@ -105,9 +109,11 @@ export function KitTab() {
             Kit
           </h1>
           <p className="mt-0.5 text-[13.5px] font-medium text-[var(--rf-text-secondary)]">
-            {effectiveDay === 'tomorrow' && tomorrowPlan
-              ? `Tomorrow ${tomorrowPlan.timeLabel} · ${sessionMeta.label}`
-              : `${sessionMeta.label} · ${formatDuration(session.durationMin)}`}
+            {kitSubView === 'closet'
+              ? 'Manage what you own for kit & AI advice'
+              : effectiveDay === 'tomorrow' && tomorrowPlan
+                ? `Tomorrow ${tomorrowPlan.timeLabel} · ${sessionMeta.label}`
+                : `${sessionMeta.label} · ${formatDuration(session.durationMin)}`}
           </p>
         </div>
 
@@ -121,8 +127,20 @@ export function KitTab() {
         </button>
       </header>
 
-      {/* Loading / Empty Guard */}
-      {!activeKit ? (
+      {/* Recommended / My Closet Top Segmented Switcher */}
+      <SegmentedControl
+        layoutId="kit-section-switcher"
+        value={kitSubView}
+        onChange={setKitSubView}
+        options={[
+          { value: 'recommended', label: 'Recommended' },
+          { value: 'closet', label: 'My Closet' },
+        ]}
+      />
+
+      {kitSubView === 'closet' ? (
+        <ClosetView />
+      ) : !activeKit ? (
         <div className="glass-card p-6 text-center">
           <p className="text-[15px] font-medium text-[var(--rf-text-secondary)]">
             {loading
@@ -206,6 +224,9 @@ export function KitTab() {
               </div>
             ) : null}
           </section>
+
+          {/* AI Gear Advisor (same reusable card as Today tab) */}
+          <AIGearAdvisorCard targetDay={effectiveDay} />
 
           {/* Pre-Run Packing Checklist Progress Bar */}
           <section className="glass-card px-4 py-3.5 sm:px-5">
@@ -301,7 +322,7 @@ export function KitTab() {
                           }`}
                         >
                           <GearIconBadge
-                            gearKey={item.key}
+                            gearKey={item.replacesKey || item.key}
                             category={item.category}
                             size="md"
                           />
@@ -322,6 +343,11 @@ export function KitTab() {
                             >
                               {item.label}
                             </span>
+                            {item.isCustom ? (
+                              <span className="rounded-full bg-sky-500/[0.11] px-2 py-0.5 text-[10.5px] font-semibold text-sky-700 dark:bg-sky-400/[0.15] dark:text-sky-300">
+                                Custom
+                              </span>
+                            ) : null}
                             {item.optional ? (
                               <span className="rounded-full bg-[var(--rf-control-bg)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--rf-text-tertiary)]">
                                 Optional
