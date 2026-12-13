@@ -354,7 +354,7 @@ export function ForecastTab() {
                       {tomorrowKitItems.slice(0, 4).map((item) => (
                         <span key={item.key} title={item.label}>
                           <GearIconBadge
-                            gearKey={item.key}
+                            gearKey={item.replacesKey || item.key}
                             category={item.category}
                             size="sm"
                           />

@@ -253,7 +253,7 @@ export function HourDetailSheet({ open = false, onClose, slot }) {
                   key={item.key}
                   className="inline-flex items-center gap-2 rounded-2xl border border-[var(--rf-glass-border-subtle)] bg-[var(--rf-control-bg)] py-1.5 pl-1.5 pr-3"
                 >
-                  <GearIconBadge gearKey={item.key} category={item.category} size="sm" />
+                  <GearIconBadge gearKey={item.replacesKey || item.key} category={item.category} size="sm" />
                   <div className="min-w-0">
                     <div className="text-[12.5px] font-semibold leading-tight text-[var(--rf-text-primary)]">
                       {item.label}

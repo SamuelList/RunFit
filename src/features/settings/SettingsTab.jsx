@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   BookOpen,
   CalendarClock,
+  CheckSquare,
   ChevronRight,
   Clock,
   Cloud,
@@ -147,7 +148,7 @@ export function SettingsTab() {
           Settings
         </h1>
         <span className="tabular-nums text-[12.5px] font-semibold text-[var(--rf-text-tertiary)]">
-          RunFit 2.0
+          RunFit 2.1
         </span>
       </header>
 
@@ -545,6 +546,15 @@ export function SettingsTab() {
         />
 
         <InsetRow
+          icon={<CheckSquare className="h-4 w-4" strokeWidth={2} />}
+          iconBg="bg-sky-500"
+          title="Closet Setup Checklist"
+          subtitle="Quickly check off specialty & seasonal gear you own"
+          chevron
+          onClick={() => openSheet('closetSetup')}
+        />
+
+        <InsetRow
           icon={<BookOpen className="h-4 w-4" strokeWidth={2} />}
           iconBg="bg-emerald-500"
           title="Running Gear Guide"
@@ -680,7 +690,7 @@ export function SettingsTab() {
       </InsetGroup>
 
       <footer className="pb-2 text-center text-[12px] text-[var(--rf-text-tertiary)]">
-        RunFit 2.0 · Physiological Weather & Running Kit Engine
+        RunFit 2.1 · Physiological Weather & Running Kit Engine
       </footer>
     </div>
   );

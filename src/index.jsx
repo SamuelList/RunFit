@@ -16,9 +16,24 @@ if (rootEl) {
 if ('serviceWorker' in navigator) {
   if (import.meta.env.PROD) {
     window.addEventListener('load', () => {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloadedForUpdate = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !reloadedForUpdate) {
+          reloadedForUpdate = true;
+          window.location.reload();
+        }
+      });
+
       navigator.serviceWorker
-        .register('/sw.js')
+        .register('/sw.js', { updateViaCache: 'none' })
         .then((registration) => {
+          registration.update().catch(() => {});
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              registration.update().catch(() => {});
+            }
+          });
           setInterval(() => {
             registration.update().catch(() => {});
           }, 60 * 60 * 1000);

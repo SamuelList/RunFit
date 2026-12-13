@@ -1,7 +1,9 @@
-import { GEAR_CATALOG, GEAR_CATEGORIES } from './gearCatalog';
+import { GEAR_CATALOG, GEAR_CATEGORIES, GEAR_CATEGORY_LABELS } from './gearCatalog';
+import { findOwnedCustomReplacement } from './aiPrompt';
 import type {
   CurrentWeather,
   GearCategory,
+  GearInventory,
   HeatAcclimation,
   HourlyWeatherPoint,
   KitRecommendation,
@@ -109,6 +111,13 @@ const HANDS_KEYS: Record<1 | 2 | 3 | 4, string> = {
   4: 'mittens_liner',
 };
 
+const HANDS_KEY_TO_LEVEL: Record<string, 1 | 2 | 3 | 4> = {
+  light_gloves: 1,
+  medium_gloves: 2,
+  mittens: 3,
+  mittens_liner: 4,
+};
+
 const HANDS_LABELS: Record<number, string> = {
   0: 'Bare hands',
   1: 'Light gloves',
@@ -116,6 +125,15 @@ const HANDS_LABELS: Record<number, string> = {
   3: 'Mittens',
   4: 'Mittens + liners',
 };
+
+export function isCatalogItemAvailable(
+  inventory: GearInventory | undefined,
+  catalogKey: string
+): boolean {
+  if (!inventory) return true;
+  if (inventory.ownedCatalog[catalogKey] === true) return true;
+  return Boolean(findOwnedCustomReplacement(inventory, catalogKey));
+}
 
 /**
  * Strictly monotonic hand-protection tier (0..4).
@@ -198,6 +216,104 @@ interface DraftGear {
   reason?: string;
   badgeTone?: RecommendedGearItem['badgeTone'];
   optional?: boolean;
+  substitutedFrom?: string;
+}
+
+interface SubstitutionContext {
+  kitTempC: number;
+  isWindy: boolean;
+  windBadge: string;
+}
+
+function getFallbackCandidates(key: string, ctx: SubstitutionContext): string[] {
+  const { kitTempC, isWindy } = ctx;
+  switch (key) {
+    // Outerwear — including the explicit running vest substitution case (4–10°C / 0–6°C)
+    case 'vest':
+      if (kitTempC < 6 || isWindy) {
+        return ['windbreaker', 'light_jacket'];
+      }
+      if (kitTempC < 8) {
+        return ['windbreaker'];
+      }
+      return []; // Calm & mild (8–10°C): omit vest slot rather than forcing bulky jacket
+    case 'insulated_jacket':
+      return ['light_jacket', 'windbreaker', 'vest', 'rain_shell'];
+    case 'light_jacket':
+      return kitTempC < 3 ? ['windbreaker', 'vest', 'rain_shell'] : ['windbreaker', 'vest'];
+    case 'windbreaker':
+      return kitTempC < 10
+        ? ['light_jacket', 'vest', 'rain_shell']
+        : kitTempC < 12
+          ? ['vest', 'rain_shell']
+          : ['rain_shell'];
+    case 'rain_shell':
+      return ['windbreaker', 'light_jacket'];
+
+    // Tops
+    case 'singlet':
+      return ['tank_top', 'short_sleeve'];
+    case 'tank_top':
+      return ['singlet', 'short_sleeve'];
+    case 'short_sleeve':
+      return kitTempC >= 16
+        ? ['tank_top', 'singlet', 'long_sleeve']
+        : ['long_sleeve', 'tank_top', 'singlet'];
+    case 'long_sleeve':
+      return kitTempC < 5 ? ['thermal_base', 'short_sleeve'] : ['short_sleeve', 'thermal_base'];
+    case 'thermal_base':
+      return ['long_sleeve', 'short_sleeve'];
+
+    // Bottoms
+    case 'split_shorts':
+      return ['shorts', 'half_tights'];
+    case 'shorts':
+      return ['split_shorts', 'half_tights', 'tights'];
+    case 'half_tights':
+      return kitTempC >= 8
+        ? ['shorts', 'split_shorts', 'tights']
+        : ['tights', 'shorts', 'thermal_tights'];
+    case 'tights':
+      return kitTempC < 2
+        ? ['thermal_tights', 'half_tights', 'shorts']
+        : ['half_tights', 'thermal_tights', 'shorts'];
+    case 'thermal_tights':
+      return ['tights', 'half_tights', 'shorts'];
+
+    // Headwear & Hands
+    case 'balaclava':
+      return ['beanie', 'headband', 'neck_gaiter'];
+    case 'beanie':
+      return ['headband', 'balaclava'];
+    case 'headband':
+      return kitTempC < 4 ? ['beanie'] : [];
+    case 'brim_cap':
+      return ['cap'];
+    case 'cap':
+      return ['brim_cap'];
+    case 'mittens_liner':
+      return ['mittens', 'medium_gloves', 'light_gloves'];
+    case 'mittens':
+      return ['medium_gloves', 'light_gloves'];
+    case 'medium_gloves':
+      return kitTempC < 2 ? ['mittens', 'light_gloves'] : ['light_gloves', 'mittens'];
+    case 'light_gloves':
+      return kitTempC < 6 ? ['medium_gloves'] : [];
+
+    // Socks & Traction
+    case 'double_socks':
+      return ['heavy_socks', 'light_socks'];
+    case 'heavy_socks':
+      return kitTempC < 0 ? ['double_socks', 'light_socks'] : ['light_socks', 'double_socks'];
+    case 'light_socks':
+      return ['heavy_socks'];
+    case 'traction_spikes':
+      return ['trail_shoes'];
+
+    // Single-purpose / optional accessories: omit cleanly when unowned
+    default:
+      return [];
+  }
 }
 
 class KitBuilder {
@@ -207,10 +323,16 @@ class KitBuilder {
     key: string,
     reason?: string,
     badgeTone: RecommendedGearItem['badgeTone'] = 'neutral',
-    optional = false
+    optional = false,
+    substitutedFrom?: string
   ): void {
     if (!GEAR_CATALOG[key]) return;
-    this.items.set(key, { reason, badgeTone, optional });
+    this.items.set(key, {
+      reason,
+      badgeTone,
+      optional,
+      ...(substitutedFrom ? { substitutedFrom } : {}),
+    });
   }
 
   has(key: string): boolean {
@@ -260,27 +382,132 @@ class KitBuilder {
     }
   }
 
-  toSortedList(): RecommendedGearItem[] {
+  /**
+   * Filter out any unowned gear and substitute the next best owned item when available.
+   * Guarantees zero unowned catalog keys remain in the kit.
+   */
+  applyOwnership(inventory: GearInventory | undefined, ctx: SubstitutionContext): void {
+    if (!inventory) return;
+
+    // First enforce baseline conflicts so we only substitute active slots
     this.enforceInvariants();
+
+    const snapshot = Array.from(this.items.entries());
+    for (const [key, meta] of snapshot) {
+      if (isCatalogItemAvailable(inventory, key)) continue;
+
+      this.items.delete(key);
+
+      // Special cold-core fallback: if unowned vest/insulated_jacket has no owned outer sub and
+      // runner is wearing long_sleeve in chilly air (< 5°C), upgrade base to thermal_base if owned.
+      const candidates = getFallbackCandidates(key, ctx);
+      let substitutedKey: string | null = null;
+
+      for (const candidate of candidates) {
+        if (isCatalogItemAvailable(inventory, candidate)) {
+          substitutedKey = candidate;
+          break;
+        }
+      }
+
+      if (substitutedKey) {
+        if (!this.items.has(substitutedKey)) {
+          const reason =
+            key === 'rain_shell' && substitutedKey === 'windbreaker'
+              ? 'Light rain cover'
+              : key === 'vest' && substitutedKey === 'windbreaker'
+                ? ctx.isWindy
+                  ? ctx.windBadge
+                  : 'Core wind layer'
+                : meta.reason;
+          this.add(substitutedKey, reason, meta.badgeTone, Boolean(meta.optional), key);
+        }
+
+        // Helpful companion upgrades for specific cold substitutions
+        if (key === 'balaclava' && substitutedKey === 'beanie') {
+          if (!this.items.has('neck_gaiter') && isCatalogItemAvailable(inventory, 'neck_gaiter')) {
+            this.add('neck_gaiter', 'Face warmth', 'cold', false, key);
+          }
+        }
+        if (
+          key === 'long_sleeve' &&
+          substitutedKey === 'short_sleeve' &&
+          ctx.kitTempC < 13 &&
+          !FULL_SLEEVE_KEYS.some((k) => this.items.has(k)) &&
+          isCatalogItemAvailable(inventory, 'arm_sleeves')
+        ) {
+          this.add('arm_sleeves', 'Cool arms', 'cold', false, key);
+        }
+      } else if (
+        (key === 'vest' || key === 'insulated_jacket' || key === 'light_jacket') &&
+        ctx.kitTempC < 5 &&
+        this.items.has('long_sleeve') &&
+        isCatalogItemAvailable(inventory, 'thermal_base')
+      ) {
+        // No outer shell owned: step up base layer warmth if runner owns a thermal base
+        this.items.delete('long_sleeve');
+        this.add('thermal_base', 'Extra core warmth', 'cold', false, key);
+      }
+    }
+
+    // Re-enforce layering invariants after substitutions
+    this.enforceInvariants();
+
+    // Hard final guard: mathematically forbid any unowned catalog item from leaking through
+    for (const key of Array.from(this.items.keys())) {
+      if (!isCatalogItemAvailable(inventory, key)) {
+        this.items.delete(key);
+      }
+    }
+  }
+
+  toSortedList(inventory?: GearInventory, ctx?: SubstitutionContext): RecommendedGearItem[] {
+    if (inventory && ctx) {
+      this.applyOwnership(inventory, ctx);
+    } else {
+      this.enforceInvariants();
+    }
+
     const list: RecommendedGearItem[] = [];
     for (const [key, meta] of this.items.entries()) {
       const entry = GEAR_CATALOG[key];
       if (!entry) continue;
-      list.push({
-        key,
-        label: entry.name,
-        category: entry.category,
-        categoryLabel: entry.categoryLabel,
-        reason: meta.reason,
-        badgeTone: meta.badgeTone,
-        ...(meta.optional ? { optional: true } : {}),
-      });
+
+      const customReplacement = findOwnedCustomReplacement(inventory, key);
+      if (customReplacement) {
+        list.push({
+          key: customReplacement.id,
+          label: customReplacement.name,
+          category: customReplacement.category,
+          categoryLabel: GEAR_CATEGORY_LABELS[customReplacement.category] || entry.categoryLabel,
+          reason: meta.reason,
+          badgeTone: meta.badgeTone,
+          ...(meta.optional ? { optional: true } : {}),
+          isCustom: true,
+          customId: customReplacement.id,
+          replacesKey: key,
+          ...(meta.substitutedFrom ? { substitutedFrom: meta.substitutedFrom } : {}),
+        });
+      } else {
+        list.push({
+          key,
+          label: entry.name,
+          category: entry.category,
+          categoryLabel: entry.categoryLabel,
+          reason: meta.reason,
+          badgeTone: meta.badgeTone,
+          ...(meta.optional ? { optional: true } : {}),
+          ...(meta.substitutedFrom ? { substitutedFrom: meta.substitutedFrom } : {}),
+        });
+      }
     }
 
     list.sort((a, b) => {
       const catDiff = (CATEGORY_ORDER[a.category] ?? 99) - (CATEGORY_ORDER[b.category] ?? 99);
       if (catDiff !== 0) return catDiff;
-      return (ITEM_ORDER_MAP[a.key] ?? 999) - (ITEM_ORDER_MAP[b.key] ?? 999);
+      const orderA = ITEM_ORDER_MAP[a.replacesKey || a.key] ?? 999;
+      const orderB = ITEM_ORDER_MAP[b.replacesKey || b.key] ?? 999;
+      return orderA - orderB;
     });
 
     return list;
@@ -420,6 +647,7 @@ function buildVariantKit(params: {
   profile: Pick<RunnerProfile, 'gender' | 'coldHands' | 'tempSensitivity' | 'unitSystem' | 'heatAcclimation'>;
   wbgtF: number;
   sockKey: string;
+  inventory?: GearInventory;
 }): RecommendedGearItem[] {
   const {
     variant,
@@ -432,6 +660,7 @@ function buildVariantKit(params: {
     profile,
     wbgtF,
     sockKey,
+    inventory,
   } = params;
 
   const isPerf = variant === 'performance';
@@ -770,7 +999,19 @@ function buildVariantKit(params: {
     kit.add('anti_chafe', chafeReason, 'neutral');
   }
 
-  return kit.toSortedList();
+  return kit.toSortedList(inventory, { kitTempC, isWindy, windBadge });
+}
+
+function resolveHandsLevelFromItems(items: RecommendedGearItem[]): 0 | 1 | 2 | 3 | 4 {
+  let level: 0 | 1 | 2 | 3 | 4 = 0;
+  for (const item of items) {
+    const slotKey = item.replacesKey || item.key;
+    const itemLevel = HANDS_KEY_TO_LEVEL[slotKey];
+    if (itemLevel && itemLevel > level) {
+      level = itemLevel;
+    }
+  }
+  return level;
 }
 
 export function computeKitRecommendation(params: {
@@ -783,8 +1024,9 @@ export function computeKitRecommendation(params: {
   >;
   wbgtF?: number;
   isDarkOrTwilight?: boolean;
+  inventory?: GearInventory;
 }): KitRecommendation {
-  const { weather, futureHours, session, profile, isDarkOrTwilight } = params;
+  const { weather, futureHours, session, profile, isDarkOrTwilight, inventory } = params;
 
   const { effectiveTempC, handTempC } = computeClothingEffectiveTempC({
     weather,
@@ -812,10 +1054,6 @@ export function computeKitRecommendation(params: {
     sockKey = 'heavy_socks';
   }
 
-  // Primary hand tier reflects user's coldHands preference accurately
-  const handsLevel = computeHandsLevel(handTempC, profile.coldHands);
-  const handsLabel = handsLabelForLevel(handsLevel);
-
   // Temperature swing warning across run duration
   let tempSwingWarning: string | null = null;
   if (lookahead.tempSwingC >= 4.5) {
@@ -841,6 +1079,7 @@ export function computeKitRecommendation(params: {
     profile,
     wbgtF,
     sockKey,
+    inventory,
   });
 
   const comfort = buildVariantKit({
@@ -854,7 +1093,20 @@ export function computeKitRecommendation(params: {
     profile,
     wbgtF,
     sockKey,
+    inventory,
   });
+
+  // Hand tier reflects actual owned recommendation when inventory is provided
+  const handsLevel = inventory
+    ? resolveHandsLevelFromItems(comfort)
+    : computeHandsLevel(handTempC, profile.coldHands);
+  const handsLabel = handsLabelForLevel(handsLevel);
+
+  const actualSockItem = comfort.find((item) => {
+    const k = item.replacesKey || item.key;
+    return k === 'light_socks' || k === 'heavy_socks' || k === 'double_socks';
+  });
+  const effectiveSockKey = actualSockItem ? actualSockItem.key : sockKey;
 
   const perfSignature = performance.map((item) => item.key).join('|');
   const comfortSignature = comfort.map((item) => item.key).join('|');
@@ -865,7 +1117,7 @@ export function computeKitRecommendation(params: {
     optionsDiffer: perfSignature !== comfortSignature,
     handsLevel,
     handsLabel,
-    sockKey,
+    sockKey: effectiveSockKey,
     tempSwingWarning,
     effectiveTempC,
   };
