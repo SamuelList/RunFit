@@ -510,5 +510,113 @@ describe('RunFit 2.0 App Integration', () => {
       const textarea = within(copyDialog).getByLabelText(/AI gear prompt text/i);
       expect(textarea.value).toBe(copiedPrompt);
     });
+
+    it('picks Gemini model in Settings with proportional cost bars, persists across reload, sends model in POST, shows model on advice, and marks advice stale on model change', async () => {
+      localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(createDefaultInventory(true)));
+      const fetchMock = vi.fn();
+      global.fetch = fetchMock;
+
+      const { unmount } = render(<App />);
+      await waitFor(() => {
+        expect(screen.getByText(/Kansas City/i)).toBeInTheDocument();
+      });
+
+      const nav = screen.getByRole('navigation', { name: /Primary navigation/i });
+      fireEvent.click(within(nav).getByRole('button', { name: /Settings/i }));
+
+      const modelGroup = screen.getByRole('radiogroup', { name: /Gemini model/i });
+      const autoRadio = within(modelGroup).getByRole('radio', { name: /^Auto/i });
+      const liteRadio = within(modelGroup).getByRole('radio', { name: /Fast & cheap/i });
+      const balancedRadio = within(modelGroup).getByRole('radio', { name: /Balanced/i });
+      const bestRadio = within(modelGroup).getByRole('radio', { name: /Best quality/i });
+
+      // Defaults to Auto
+      expect(autoRadio).toHaveAttribute('aria-checked', 'true');
+      expect(balancedRadio).toHaveAttribute('aria-checked', 'false');
+
+      // Proportional horizontal cost bars strictly increase with price
+      const liteBarWidth = parseFloat(
+        screen.getByTestId('gemini-cost-bar-gemini-3.5-flash-lite').style.width
+      );
+      const hydrogenBarWidth = parseFloat(
+        screen.getByTestId('gemini-cost-bar-gemini-4-hydrogen').style.width
+      );
+      const neonBarWidth = parseFloat(
+        screen.getByTestId('gemini-cost-bar-gemini-4-neon').style.width
+      );
+      expect(liteBarWidth).toBeGreaterThan(0);
+      expect(liteBarWidth).toBeLessThan(hydrogenBarWidth);
+      expect(hydrogenBarWidth).toBeLessThan(neonBarWidth);
+      expect(neonBarWidth).toBe(100);
+      expect(liteRadio).toHaveTextContent('gemini-3.5-flash-lite');
+      expect(balancedRadio).toHaveTextContent('gemini-4-hydrogen');
+      expect(bestRadio).toHaveTextContent('gemini-4-neon');
+
+      // Select Balanced (gemini-4-hydrogen) and verify localStorage persistence
+      fireEvent.click(balancedRadio);
+      expect(balancedRadio).toHaveAttribute('aria-checked', 'true');
+      expect(JSON.parse(localStorage.getItem('runfit_settings_v2')).geminiModel).toBe(
+        'gemini-4-hydrogen'
+      );
+
+      // Simulate full reload (unmount + fresh render) -> selection persists
+      unmount();
+      render(<App />);
+      await waitFor(() => {
+        expect(screen.getByText(/Kansas City/i)).toBeInTheDocument();
+      });
+
+      // Trigger Ask AI on Today tab -> verify selected model arrives in POST payload
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          success: true,
+          data: '### Recommended Outfit\n- Short-Sleeve Tech Tee',
+          model: 'gemini-4-hydrogen',
+        }),
+      });
+
+      const todayAiCard = screen.getByRole('region', { name: /AI Gear Advisor/i });
+      fireEvent.click(within(todayAiCard).getByRole('button', { name: /Ask AI/i }));
+
+      await waitFor(() => {
+        expect(within(todayAiCard).getByTestId('ai-gear-advice-output')).toHaveTextContent(
+          'Short-Sleeve Tech Tee'
+        );
+      });
+
+      const postedPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(postedPayload.model).toBe('gemini-4-hydrogen');
+
+      // Card displays which model produced the advice and is NOT stale yet
+      expect(within(todayAiCard).getByTestId('ai-gear-advice-model')).toHaveTextContent(
+        'Gemini 4 Hydrogen'
+      );
+      expect(within(todayAiCard).getByTestId('ai-gear-advice-model')).toHaveTextContent(
+        'gemini-4-hydrogen'
+      );
+      expect(within(todayAiCard).queryByTestId('ai-gear-advice-stale')).not.toBeInTheDocument();
+
+      // Switch Gemini model in Settings to Best quality (gemini-4-neon) -> marks existing advice stale
+      const reloadedNav = screen.getByRole('navigation', { name: /Primary navigation/i });
+      fireEvent.click(within(reloadedNav).getByRole('button', { name: /Settings/i }));
+      const reloadedGroup = screen.getByRole('radiogroup', { name: /Gemini model/i });
+      expect(
+        within(reloadedGroup).getByRole('radio', { name: /Balanced/i })
+      ).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(within(reloadedGroup).getByRole('radio', { name: /Best quality/i }));
+
+      // Return to Today tab -> existing advice remains visible, still shows original model, and is flagged stale
+      fireEvent.click(within(reloadedNav).getByRole('button', { name: /Today/i }));
+      const updatedAiCard = screen.getByRole('region', { name: /AI Gear Advisor/i });
+      expect(within(updatedAiCard).getByTestId('ai-gear-advice-stale')).toHaveTextContent(
+        /Gemini model changed/i
+      );
+      expect(within(updatedAiCard).getByTestId('ai-gear-advice-model')).toHaveTextContent(
+        'Gemini 4 Hydrogen'
+      );
+    });
   });
 });

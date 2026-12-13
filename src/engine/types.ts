@@ -16,6 +16,11 @@ export type TwilightTerms = 'dawn-dusk' | 'sunrise-sunset';
 export type RunnerGender = 'Female' | 'Male';
 export type HeatAcclimation = 'unacclimated' | 'partial' | 'acclimated';
 export type KitPreference = 'performance' | 'comfort';
+export type GeminiModelPreference =
+  | 'auto'
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-4-hydrogen'
+  | 'gemini-4-neon';
 
 export type SessionType =
   | 'recovery'
@@ -178,6 +183,7 @@ export interface RunnerProfile {
   twilightTerms: TwilightTerms;
   kitPreference: KitPreference;
   showNightVisibilityCard: boolean; // Default OFF per user decision
+  geminiModel: GeminiModelPreference; // Default 'auto' (server default)
 }
 
 export type WBGTFlag = 'none' | 'green' | 'yellow' | 'red' | 'black';

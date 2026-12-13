@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   BookOpen,
   CalendarClock,
+  Check,
   CheckSquare,
   ChevronRight,
   Clock,
@@ -31,6 +32,11 @@ import {
   IOSToggle,
   SegmentedControl,
 } from '../../components/ios';
+import {
+  ESTIMATED_RUN_INPUT_TOKENS,
+  ESTIMATED_RUN_OUTPUT_TOKENS,
+  GEMINI_MODEL_OPTIONS,
+} from '../../engine/geminiModels';
 import { SESSION_META } from '../../engine/scoring';
 import { formatHourShort, formatLocationClock } from '../../engine/timezone';
 import {
@@ -148,7 +154,7 @@ export function SettingsTab() {
           Settings
         </h1>
         <span className="tabular-nums text-[12.5px] font-semibold text-[var(--rf-text-tertiary)]">
-          RunFit 2.1
+          RunFit 2.2
         </span>
       </header>
 
@@ -533,7 +539,100 @@ export function SettingsTab() {
         />
       </InsetGroup>
 
-      {/* Group 4: Tools & Data */}
+      {/* Group 4: AI Gear Advisor — Gemini Model Picker */}
+      <InsetGroup
+        title="Gemini Model"
+        footer={`Estimated per-run cost assumes ~${ESTIMATED_RUN_INPUT_TOKENS} input and ~${ESTIMATED_RUN_OUTPUT_TOKENS} output tokens at Google's paid-tier Gemini API rates. Free-tier keys support Auto, Fast & cheap, and Balanced.`}
+      >
+        <div
+          role="radiogroup"
+          aria-label="Gemini model"
+        >
+          {GEMINI_MODEL_OPTIONS.map((option) => {
+            const isSelected = (profile.geminiModel || 'auto') === option.id;
+            const barWidthPct = Math.round(option.relativeCostRatio * 1000) / 10;
+
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => updateProfile({ geminiModel: option.id })}
+                className="ios-row-divider flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-black/[0.025] active:bg-black/[0.045] dark:hover:bg-white/[0.03] dark:active:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--rf-accent-blue)]"
+              >
+                {/* Native iOS Circular Check Indicator */}
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border transition-all duration-150 ${
+                    isSelected
+                      ? 'border-transparent bg-[var(--rf-accent-blue)] text-white shadow-[0_2px_6px_-1px_rgba(0,122,255,0.45)]'
+                      : 'border-[var(--rf-text-tertiary)]/55 bg-transparent'
+                  }`}
+                >
+                  {isSelected ? <Check className="h-3.5 w-3.5" strokeWidth={2.8} /> : null}
+                </span>
+
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  {/* Top Row: Plain Label + Tier Badge + Computed Per-Run Cost */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[15px] font-medium leading-snug text-[var(--rf-text-primary)]">
+                        {option.label}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold leading-none ${
+                          option.apiTier === 'paid_only'
+                            ? 'bg-amber-500/[0.13] text-amber-800 dark:bg-amber-400/[0.16] dark:text-amber-200'
+                            : option.apiTier === 'default'
+                              ? 'bg-sky-500/[0.12] text-sky-700 dark:bg-sky-400/[0.15] dark:text-sky-300'
+                              : 'bg-[var(--rf-control-bg)] text-[var(--rf-text-secondary)]'
+                        }`}
+                      >
+                        {option.tierBadge}
+                      </span>
+                    </div>
+
+                    <span className="tabular-nums shrink-0 text-[12.5px] font-semibold text-[var(--rf-text-primary)]">
+                      {option.estimatedCostLabel}
+                    </span>
+                  </div>
+
+                  {/* Description & Mapped Model ID */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[12px]">
+                    <span className="text-[var(--rf-text-secondary)]">
+                      {option.tagline}
+                    </span>
+                    <code className="font-mono text-[11px] text-[var(--rf-text-tertiary)]">
+                      {option.mappedModel}
+                    </code>
+                  </div>
+
+                  {/* Proportional Horizontal Cost Bar */}
+                  <div
+                    className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--rf-control-bg)]"
+                    aria-hidden="true"
+                  >
+                    <div
+                      data-testid={`gemini-cost-bar-${option.id}`}
+                      className={`h-full rounded-full transition-all duration-200 ${
+                        isSelected
+                          ? 'bg-[var(--rf-accent-blue)]'
+                          : option.apiTier === 'paid_only'
+                            ? 'bg-amber-500/75 dark:bg-amber-400/75'
+                            : 'bg-sky-500/65 dark:bg-sky-400/65'
+                      }`}
+                      style={{ width: `${barWidthPct}%` }}
+                    />
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </InsetGroup>
+
+      {/* Group 5: Tools & Data */}
       <InsetGroup title="Tools & Data">
         <InsetRow
           icon={<MapPin className="h-4 w-4" strokeWidth={2} />}
@@ -690,7 +789,7 @@ export function SettingsTab() {
       </InsetGroup>
 
       <footer className="pb-2 text-center text-[12px] text-[var(--rf-text-tertiary)]">
-        RunFit 2.1 · Physiological Weather & Running Kit Engine
+        RunFit 2.2 · Physiological Weather & Running Kit Engine
       </footer>
     </div>
   );

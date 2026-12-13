@@ -32,7 +32,7 @@ describe('Gear Inventory Persistence & Non-Destructive Migration', () => {
       }
     }
     expect(inv.customItems).toEqual([]);
-    expect(APP_VERSION).toBe('2.1.0');
+    expect(APP_VERSION).toBe('2.2.0');
   });
 
   it('persists owned toggles and custom items under versioned runfit_inventory_v1 key', () => {
@@ -173,8 +173,8 @@ describe('Gear Inventory Persistence & Non-Destructive Migration', () => {
     saveInventory(inv);
     resetInventory(true);
 
-    // Existing settings, place, and legacy key remain completely intact
-    expect(loadProfile()).toEqual(existingSettings);
+    // Existing settings, place, and legacy key remain completely intact (with new geminiModel defaulting to auto)
+    expect(loadProfile()).toEqual({ ...existingSettings, geminiModel: 'auto' });
     expect(loadPlace()).toEqual(existingPlace);
     expect(JSON.parse(localStorage.getItem('runGearSettings') || '{}')).toEqual(legacySettings);
   });

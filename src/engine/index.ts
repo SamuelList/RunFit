@@ -12,3 +12,4 @@ export * from './gearCatalog';
 export * from './outfit';
 export * from './planner';
 export * from './aiPrompt';
+export * from './geminiModels';
